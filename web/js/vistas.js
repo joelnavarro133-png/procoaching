@@ -29,9 +29,8 @@
       
       actualizarAvataresUI();
 
-      const frasesUnicas = Array.from(new Set(FRASES_MOTIVADORAS));
-      const fraseAleatoria = frasesUnicas[Math.floor(Math.random() * frasesUnicas.length)];
-      if (!refresco || !document.getElementById('fraseMotivadora').innerText) document.getElementById('fraseMotivadora').innerText = fraseAleatoria;
+      // v21: la frase del día ya no se muestra; se escucha una vez al día al abrir la app (con «Voz completa»)
+      if (!refresco) saludoDiario(user);
 
       const ultimaEval = progreso.length > 0 ? progreso[progreso.length - 1] : null;
       const diaHoy = obtenerDiaActualSemana();
@@ -2727,7 +2726,8 @@ function calcularComposicionAutomatica() {
       const dia = estadoGlobal.diaSeleccionado || obtenerDiaActualSemana();
       const datos = construirPasosGuiado(normalizarDia(dia));
       if (!datos.pasos.length) return avisar('No hay ejercicios para este día.', 'atencion');
-      guiado = Object.assign(datos, { dia, i: 0, vista: 'serie', inicio: Date.now(), reloj: null, wake: null, siguiente: -1 });
+      guiado = Object.assign(datos, { dia, i: 0, vista: 'serie', inicio: Date.now(), reloj: null, wake: null, siguiente: -1,
+        vozUltimoIt: null, vozUltimoBi: -1, vozPrefijo: '', vozTrasDescanso: false, voz10: false, voz3: false, vozRecords: {} });
       const primero = datos.pasos.findIndex(x => !pasoHecho(x));
       if (primero < 0) guiado.vista = 'fin'; else guiado.i = primero;
       document.getElementById('modalGuiado').classList.remove('hidden');
@@ -2736,10 +2736,20 @@ function calcularComposicionAutomatica() {
       guiado.reloj = setInterval(tickGuiado, 250);
       try { if (navigator.wakeLock) guiado.wake = await navigator.wakeLock.request('screen'); } catch (e) {}   // pantalla encendida
       renderGuiado();
+      // v21 · voz: momento 1 (resumen del día) + momentos 2-3 de la primera serie pendiente
+      if (guiado && guiado.vista === 'serie') {
+        const intro = `Vamos con ${nombreVoz(dia)}. ${plural(datos.bloques.length, 'ejercicio', 'ejercicios')}, ${plural(datos.pasos.length, 'serie', 'series')}.`;
+        hablar(intro + ' ' + textoPasoVoz(guiado.i));
+      }
+      if (vozLS.leer(VOZ_CLAVE_AVISO) !== '1' && vozDisponible()) {
+        vozLS.guardar(VOZ_CLAVE_AVISO, '1');
+        mostrarToast('Ahora el modo guiado te habla. Puedes cambiarlo con el ícono del parlante.');
+      }
     }
     function cerrarModoGuiado() {
       if (!guiado) return;
       clearInterval(guiado.reloj);
+      detenerVoz();
       try { if (guiado.wake) guiado.wake.release(); } catch (e) {}
       guiado = null;
       document.getElementById('modalGuiado').classList.add('hidden');
@@ -2760,8 +2770,14 @@ function calcularComposicionAutomatica() {
       const t = document.getElementById('guiadoTiempo');
       if (t) t.textContent = mmss((Date.now() - guiado.inicio) / 1000);
       if (guiado.vista !== 'descanso') return;
-      if (!cronometroFin) { irPasoGuiado(guiado.siguiente); return; }   // terminó (o se saltó) el descanso
+      if (!cronometroFin) { guiado.vozTrasDescanso = true; irPasoGuiado(guiado.siguiente); return; }   // terminó (o se saltó) el descanso
       const resta = Math.max(0, (cronometroFin - Date.now()) / 1000);
+      // v21 · voz: momentos 5 y 6
+      if (!guiado.voz10 && resta <= 10.2 && resta > 4 && guiado.descansoTotal >= 20) { guiado.voz10 = true; hablar('Diez segundos.', { tipo: 'descanso' }); }
+      if (!guiado.voz3 && resta <= 3.2 && resta > 0.4) {
+        guiado.voz3 = true;
+        if (hablar('Tres, dos, uno.', { tipo: 'descanso', conteo: true }) && !document.hidden && window.cancelarAvisoDescansoNativo) window.cancelarAvisoDescansoNativo();
+      }
       const txt = document.getElementById('guiadoResta'), arco = document.getElementById('guiadoArco');
       if (txt) txt.textContent = mmss(Math.ceil(resta));
       if (arco) arco.setAttribute('stroke-dashoffset', (666 * (1 - resta / Math.max(1, guiado.descansoTotal))).toFixed(1));
@@ -2771,6 +2787,85 @@ function calcularComposicionAutomatica() {
       if (j < 0 || j >= guiado.pasos.length) { guiado.vista = 'fin'; detenerCronometro(); }
       else { guiado.i = j; guiado.vista = 'serie'; }
       renderGuiado();
+      if (guiado.vista !== 'serie') return;
+      // v21 · voz: momento 7 «¡A trabajar!» tras el descanso, o momentos 2-3 al cambiar de serie
+      const prefijo = guiado.vozPrefijo; guiado.vozPrefijo = '';
+      if (guiado.vozTrasDescanso) {
+        guiado.vozTrasDescanso = false;
+        if (vozPermite('completa')) hablar('¡A trabajar! ' + textoPasoVoz(j));
+        else hablar('¡A trabajar!', { tipo: 'descanso' });
+      } else hablar((prefijo ? prefijo + ' ' : '') + textoPasoVoz(j));
+    }
+
+    // ==================== v21 · VOZ DEL MODO GUIADO ====================
+    /** Peso que se propone en la serie (mismo orden que la pantalla): lo anotado, la serie anterior o la semana pasada. */
+    function pesoSugeridoGuiado(p) {
+      const kgActual = leerProg(p.kPeso) || '';
+      const anterior = guiado.pasos.filter(x => x.it === p.it && x.n < p.n).map(x => leerProg(x.kPeso)).filter(Boolean).pop() || '';
+      const pasada = valorSemanaPasada(guiado.diaNorm, txtClave(p.kPeso)) || '';
+      return kgActual || anterior || pasada;
+    }
+    /** Momentos 2 y 3: «Press de banca plano. Serie 3 de 4: 82,5 kilos, 8 repeticiones.» */
+    function textoPasoVoz(j) {
+      const g = guiado, p = g.pasos[j], partes = [];
+      let nombreDicho = false;
+      if (p.grupo && g.vozUltimoBi !== p.bi) {
+        const nombres = g.bloques[p.bi].items.map((it, k) => k ? nombreVoz(it.data.ejercicio).toLowerCase() : nombreVoz(it.data.ejercicio));
+        const ult = nombres.pop();
+        partes.push((p.grupo.sub === 'TRISERIE' ? 'Triserie: ' : 'Superserie: ') + (nombres.length ? nombres.join(', ') + ' y ' : '') + ult + '.');
+        nombreDicho = p.grupo.pos === 1;
+      }
+      const especial = p.tipo === 'fase' && p.n === 1 ? ({ DROPSET: 'drop set', ASCENDING: 'ascendente', PIRAMIDE: 'pirámide' })[p.especial] : '';
+      if (!nombreDicho && (p.it !== g.vozUltimoIt || p.grupo)) partes.push(nombreVoz(p.it.data.ejercicio) + (especial ? ', ' + especial : '') + '.');
+      const ind = p.tipo === 'fase' && p.n > 1 ? indicacionPeso(p) : null;
+      const datos = [ind ? ind.texto.toLowerCase() : '', kgVoz(pesoSugeridoGuiado(p)), repsVoz(p.reps)].filter(Boolean);
+      partes.push(`${p.tipo === 'fase' ? 'Fase' : 'Serie'} ${p.n} de ${p.total}` + (datos.length ? ': ' + datos.join(', ') : '') + '.');
+      g.vozUltimoIt = p.it; g.vozUltimoBi = p.bi;
+      return partes.join(' ');
+    }
+    /** Mejor peso registrado antes de hoy en ese ejercicio (todas las semanas guardadas); null si no hay. */
+    function mejorMarcaPrevia(p) {
+      const base = String(p.kPeso).split('|').pop().split('::')[0].replace(/~\d+$/, '');
+      const actual = infoSemana(fechaLocalISO()).semanaISO;
+      let mejor = null;
+      (estadoGlobal.semanas || []).forEach(s => {
+        if (!s || !s.semanaISO || s.semanaISO > actual) return;
+        (s.registros || []).forEach(r => {
+          const c = String(r.clave || ''), i = c.indexOf('::');
+          if (i < 0 || c.slice(0, i).replace(/~\d+$/, '') !== base) return;
+          if (!/^(s\d+_peso|carga(_d\d+)?)$/.test(c.slice(i + 2))) return;
+          if (s.semanaISO === actual && normalizarDia(r.dia) === guiado.diaNorm) return;   // lo de hoy no es «marca previa»
+          const n = parseFloat(String(r.valor).replace(',', '.'));
+          if (n > 0 && !(mejor >= n)) mejor = n;
+        });
+      });
+      return mejor;
+    }
+    /** Momento 8: «¡Nuevo récord en …!» una sola vez por ejercicio y sesión. */
+    function textoRecordVoz(p, kg) {
+      const n = parseFloat(String(kg || '').replace(',', '.'));
+      if (!(n > 0)) return '';
+      const base = String(p.kPeso).split('|').pop().split('::')[0].replace(/~\d+$/, '');
+      if (guiado.vozRecords[base]) return '';
+      const previa = mejorMarcaPrevia(p);
+      if (previa === null || !(n > previa)) return '';
+      guiado.vozRecords[base] = true;
+      return `¡Nuevo récord en ${nombreVoz(p.it.data.ejercicio).toLowerCase()}!`;
+    }
+    /** Botón del parlante: Voz completa → Solo descanso → Sin voz → Voz completa. */
+    function cambiarNivelVozGuiado() {
+      const orden = ['completa', 'descanso', 'apagada'], antes = nivelVoz();
+      const nuevo = orden[(orden.indexOf(antes) + 1) % orden.length];
+      fijarNivelVoz(nuevo);
+      mostrarToast({ completa: 'Voz completa', descanso: 'Voz: solo descanso', apagada: 'Sin voz' }[nuevo]);
+      if (antes === 'apagada') hablar('Voz activada', { forzar: true });
+      renderGuiado();
+    }
+    function botonVozGuiado() {
+      const n = nivelVoz();
+      const ic = { completa: 'volume-2', descanso: 'volume-1', apagada: 'volume-x' }[n];
+      const et = { completa: 'Voz completa. Toca para cambiar a solo descanso', descanso: 'Voz solo en el descanso. Toca para quitar la voz', apagada: 'Sin voz. Toca para activar la voz completa' }[n];
+      return `<button type="button" onclick="cambiarNivelVozGuiado()" aria-label="${et}" title="${et}" class="w-11 h-11 rounded-xl border flex items-center justify-center ${n === 'apagada' ? 'bg-slate-900 border-slate-800 text-slate-500' : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'}">${ico(ic, 'w-5 h-5')}</button>`;
     }
     function ajustarKgGuiado(delta) {
       const inp = document.getElementById('guiadoKg'); if (!inp) return;
@@ -2782,6 +2877,7 @@ function calcularComposicionAutomatica() {
       const p = guiado.pasos[guiado.i];
       const inp = document.getElementById('guiadoKg');
       const kg = inp ? String(inp.value || '').trim() : '';
+      const record = vozPermite('completa') ? textoRecordVoz(p, kg) : '';   // v21 · antes de guardar la serie de hoy
       if (kg) guardarCargaEjercicio(p.kPeso, kg);
       escribirProg(p.kOk, 'true');
       // ✓ del ejercicio cuando todas sus series/fases están hechas (igual que en la rutina)
@@ -2795,19 +2891,28 @@ function calcularComposicionAutomatica() {
         const minutos = Math.max(1, Math.round((Date.now() - guiado.inicio) / 60000));
         escribirProg(guiado.diaNorm + '|_SESION::min', String(minutos));
         if (typeof subirProgresoAuto === 'function') setTimeout(subirProgresoAuto, 300);
-        renderGuiado(); return;
+        renderGuiado();
+        const hechas = guiado.pasos.filter(pasoHecho).length;   // v21 · momento 9
+        hablar((record ? record + ' ' : '') + `Entrenamiento completo: ${plural(hechas, 'serie', 'series')} en ${plural(minutos, 'minuto', 'minutos')}. ¡Buen trabajo!`);
+        return;
       }
       if (p.descanso > 0) {
         guiado.siguiente = sig; guiado.descansoTotal = p.descanso; guiado.vista = 'descanso';
+        guiado.voz10 = false; guiado.voz3 = false;
         iniciarCronometro(p.descanso);
         renderGuiado();
-      } else irPasoGuiado(sig);
+        // v21 · momentos 8 y 4
+        const desc = `Descansa ${plural(p.descanso, 'segundo', 'segundos')}.`;
+        if (record) hablar(record + ' ' + desc); else hablar(desc, { tipo: 'descanso' });
+      } else { guiado.vozPrefijo = record; irPasoGuiado(sig); }
     }
     function ajustarDescansoGuiado(delta) {
       if (!cronometroFin) return;
       const resta = Math.ceil((cronometroFin - Date.now()) / 1000) + delta;
       if (resta <= 0) { detenerCronometro(); return; }
       guiado.descansoTotal = Math.max(guiado.descansoTotal + Math.max(0, delta), resta);
+      if (resta > 10) guiado.voz10 = false;   // v21: con más tiempo, se vuelve a avisar
+      if (resta > 3) guiado.voz3 = false;
       iniciarCronometro(resta);
     }
 
@@ -2847,7 +2952,7 @@ function calcularComposicionAutomatica() {
       const cabecera = `
         <div class="flex gap-1" aria-hidden="true">${segmentos}</div>
         <div class="flex items-center justify-between mt-3 mb-3">
-          <button type="button" onclick="cerrarModoGuiado()" aria-label="Salir del modo guiado" class="w-11 h-11 rounded-xl bg-slate-900 border border-slate-800 text-slate-200 flex items-center justify-center">${ico('x', 'w-5 h-5')}</button>
+          <div class="flex gap-2"><button type="button" onclick="cerrarModoGuiado()" aria-label="Salir del modo guiado" class="w-11 h-11 rounded-xl bg-slate-900 border border-slate-800 text-slate-200 flex items-center justify-center">${ico('x', 'w-5 h-5')}</button>${botonVozGuiado()}</div>
           <div class="text-center"><p class="text-xs font-bold text-slate-400 tabular-nums">${g.vista === 'fin' ? 'TERMINADO' : `EJERCICIO ${Math.min(biActual + 1, total)} DE ${total}`} · <span id="guiadoTiempo">${mmss((Date.now() - g.inicio) / 1000)}</span></p>
             <p class="text-sm font-extrabold text-white">${escHtml(g.dia)}</p></div>
           <button type="button" onclick="cerrarModoGuiado()" aria-label="Ver la rutina completa" class="w-11 h-11 rounded-xl bg-slate-900 border border-slate-800 text-slate-200 flex items-center justify-center">${ico('list-checks', 'w-5 h-5')}</button>

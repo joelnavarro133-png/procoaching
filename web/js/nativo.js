@@ -81,6 +81,30 @@
   function cancelarNotificacionDescanso() {
     if (LN) LN.cancel({ notifications: [{ id: ID_DESCANSO }] }).catch(() => {});
   }
+  // v21: con la app a la vista y la voz diciendo «¡A trabajar!», la notificación sobra (sonarían las dos)
+  window.cancelarAvisoDescansoNativo = function () {
+    cancelarNotificacionDescanso();
+    if (typeof estadoGlobal !== 'undefined') estadoGlobal.notificacionDescanso = false;
+  };
+
+  // --- v21 · Voz del teléfono para el modo guiado (plugin @capacitor-community/text-to-speech) ---
+  // Se prueba el español en este orden; si el teléfono no tiene ninguno, no se registra y quedan los pitidos.
+  const TTS = P.TextToSpeech;
+  if (TTS) {
+    (async () => {
+      let idioma = null;
+      for (const l of ['es-US', 'es-MX', 'es-419', 'es-ES', 'es']) {
+        try { if ((await TTS.isLanguageSupported({ lang: l })).supported) { idioma = l; break; } } catch (e) {}
+      }
+      if (!idioma) return;
+      window.VozNativa = {
+        hablar: texto => TTS.speak({ text: texto, lang: idioma, rate: 1.0, pitch: 1.0, volume: 1.0, queueStrategy: 0 }).catch(() => {}),
+        detener: () => TTS.stop().catch(() => {})
+      };
+      // Si el saludo del día estaba esperando a que hubiera voz, se intenta ahora
+      try { if (typeof saludoDiario === 'function' && estadoGlobal.user) saludoDiario(estadoGlobal.user); } catch (e) {}
+    })();
+  }
 
   // --- v19 · Recordatorio al ALUMNO: al tercer día sin entrenar (6 p. m.) le llega una notificación ---
   // Se reprograma cada vez que marca una serie; si vuelve a entrenar antes, la anterior se cancela.
