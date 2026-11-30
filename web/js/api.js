@@ -23,6 +23,7 @@
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify({ accion: accion, args: args }),
         redirect: 'follow',
+        keepalive: accion === 'desconectarActividad',   // v23: llega aunque la pestaña se esté cerrando
         signal: ctrl ? ctrl.signal : undefined
       });
       if (!resp.ok) throw new Error('El servidor respondió con el código ' + resp.status + '.');

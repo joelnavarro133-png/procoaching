@@ -130,7 +130,7 @@
       const v = (cls, def) => prev ? (prev.querySelector(cls).value || def) : def;
       const opcionesDias = DIAS_SEMANA.map(d => `<option value="${d}" ${v('.r-dia', 'LUNES') === d ? 'selected' : ''}>${d}</option>`).join('');
       const tipos = [['NORMAL','NORMAL'],['BISERIE','BISERIE (2 seguidos)'],['TRISERIE','TRISERIE (3 seguidos)'],['DROP SET','DROP SET (bajar peso)'],
-        ['ASCENDING SET','ASCENDING SET (subir peso)'],['PIRAMIDE COMPLETA','PIRÁMIDE COMPLETA (5 series)']];
+        ['ASCENDING SET','ASCENDING SET (subir peso)'],['PIRAMIDE COMPLETA','PIRÁMIDE COMPLETA (hasta 5 partes)']];
       const tipoPrev = v('.r-tipo', 'NORMAL');
       const inp = 'w-full p-2.5 bg-slate-900 border border-slate-700 rounded-xl text-sm text-center font-bold text-white';
       const lbl = 'block text-[11px] text-slate-400 font-bold uppercase tracking-wide mb-1';
@@ -153,8 +153,8 @@
         </div>
         <button type="button" onclick="abrirCatalogoParaFila(this)" class="mt-2 w-full py-2 rounded-xl bg-sky-500/10 border border-sky-500/30 text-sky-300 text-xs font-bold">${ico('library', 'w-4 h-4')} Elegir / cambiar ejercicio de la biblioteca</button>
         <div class="grid grid-cols-3 gap-2 mt-3">
-          <div><label class="${lbl}">Series</label><input type="number" inputmode="numeric" min="1" placeholder="4" value="${escHtml(v('.r-ser', ''))}" class="r-ser ${inp}"></div>
-          <div><label class="${lbl}">Reps</label><input type="text" placeholder="10 / 8-10-12" value="${escHtml(v('.r-rep', ''))}" class="r-rep ${inp}"></div>
+          <div><label class="${lbl}">Series</label><input type="number" inputmode="numeric" min="1" placeholder="4" value="${escHtml(v('.r-ser', ''))}" oninput="avisoTipoSerie(this)" class="r-ser ${inp}"></div>
+          <div><label class="${lbl}">Reps</label><input type="text" placeholder="10 / 8-10-12" value="${escHtml(v('.r-rep', ''))}" oninput="avisoTipoSerie(this)" class="r-rep ${inp}"></div>
           <div><label class="${lbl} text-emerald-400">Descanso (s)</label><input type="number" inputmode="numeric" min="0" placeholder="90" value="${escHtml(v('.r-desc', ''))}" class="r-desc ${inp.replace('border-slate-700', 'border-emerald-800')} text-emerald-400"></div>
         </div>
         <div class="mt-3">
@@ -168,13 +168,28 @@
         </div>
         <div class="mt-3">
           <label class="${lbl}">Tipo de serie</label>
-          <select class="r-tipo w-full p-2.5 bg-slate-900 rounded-xl border border-slate-700 font-bold text-sky-400 text-sm">
+          <select onchange="avisoTipoSerie(this)" class="r-tipo w-full p-2.5 bg-slate-900 rounded-xl border border-slate-700 font-bold text-sky-400 text-sm">
             ${tipos.map(t => `<option value="${t[0]}" ${t[0] === tipoPrev ? 'selected' : ''}>${t[1]}</option>`).join('')}
           </select>
+          <p class="r-aviso hidden mt-2 text-xs font-semibold text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg px-2.5 py-2" role="status"></p>
         </div>`;
       lista.appendChild(card);
+      avisoTipoSerie(card.querySelector('.r-rep'));
       renumerarConstructor();
       return card;
+    }
+
+    /** v22: avisa si las repeticiones parecen de una serie especial pero el tipo es normal (o al revés). */
+    function avisoTipoSerie(el) {
+      const card = el && el.closest('.fila-rutina'); if (!card) return;
+      const reps = String(card.querySelector('.r-rep').value || '').split(/[-/,]+/).map(x => x.trim()).filter(Boolean);
+      const tipo = card.querySelector('.r-tipo').value, series = parseInt(card.querySelector('.r-ser').value, 10) || 1;
+      const especial = /DROP|ASCENDING|PIRAMIDE/.test(tipo), aviso = card.querySelector('.r-aviso');
+      let txt = '';
+      if (tipo === 'NORMAL' && reps.length >= 3 && series <= 1) txt = `«${reps.join('-')}» parece una pirámide, drop set o ascendente. Elige ese tipo de serie para que el alumno registre el peso de cada parte.`;
+      else if (especial && reps.length < 2) txt = 'Escribe las repeticiones de cada parte separadas por guiones (ej. 12-10-8). Sin eso se usan partes por defecto.';
+      else if (/PIRAMIDE/.test(tipo) && reps.length > 5) txt = 'La pirámide admite hasta 5 partes.';
+      aviso.textContent = txt; aviso.classList.toggle('hidden', !txt);
     }
 
     function llenarTarjetaConEjercicio(card, e) {
@@ -301,6 +316,7 @@
           const op = [...selTipo.options].find(o => o.value === String(r.tipoEjercicio).toUpperCase());
           if (op) selTipo.value = op.value;
         }
+        avisoTipoSerie(selTipo);
         if (r.nombreEn) { const en = card.querySelector('.r-en'); en.textContent = 'EN · ' + r.nombreEn; en.classList.remove('hidden'); }
         if (r.media) {
           const caja = card.querySelector('.r-media');
@@ -733,7 +749,7 @@
       return `
         <button type="button" onclick="${onclick}"
           class="w-full text-left p-3 rounded-2xl border transition flex items-center gap-3 active:scale-[0.99] ${activo ? 'bg-emerald-500/10 border-emerald-500/60' : 'bg-slate-900/90 hover:bg-slate-900 border-slate-800 hover:border-slate-700'}">
-          <span class="relative shrink-0">${avatar}${act.enLinea ? '<span class="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-emerald-400 border-2 border-slate-900" aria-label="En línea"></span>' : ''}</span>
+          <span class="relative shrink-0">${avatar}${act.enLinea ? '<span class="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-emerald-400 border-2 border-slate-900" aria-label="En línea"></span>' : act.reciente ? '<span class="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-amber-400 border-2 border-slate-900" aria-label="Activo hace unos minutos"></span>' : ''}</span>
           <span class="min-w-0 flex-1">
             <span class="block text-sm font-extrabold text-white truncate">${escHtml(nombreCortoCoach(a.nombre))}</span>
             <span class="block text-xs text-slate-400 truncate mt-0.5">${escHtml(String(a.nivel || 'Sin nivel').replace(/:.*$/, ''))}${linea ? ' · ' + escHtml(linea.replace(/^● /, '')) : ''}</span>
@@ -981,6 +997,14 @@
                   <h3 class="text-lg font-black text-white truncate">${escHtml(nombreCortoCoach(alu.nombre))}</h3>
                   <div class="flex items-center gap-2 flex-wrap mt-1">
                     <button type="button" id="chipNivel-${escHtml(idAlumno)}" onclick="abrirCambioNivel('${escHtml(idAlumno)}')" aria-label="Cambiar nivel" class="inline-flex items-center gap-1.5 min-h-[32px] px-2.5 rounded-full bg-emerald-500/10 border border-emerald-500/40 text-emerald-300 text-xs font-extrabold whitespace-nowrap hover:bg-emerald-500/20">${ico('graduation-cap', 'w-3.5 h-3.5')}<span>${htmlNivelCorto(alu.nivel)}</span>${ico('pencil', 'w-3 h-3')}</button>
+                    <label class="relative inline-flex items-center gap-1 min-h-[32px] pl-2.5 pr-1.5 rounded-full border text-xs font-extrabold whitespace-nowrap ${alu.sexo ? 'bg-sky-500/10 border-sky-500/40 text-sky-300' : 'bg-amber-500/10 border-amber-500/40 text-amber-300'}" title="Sexo (para ranking y clubes de honor)">
+                      ${ico('user', 'w-3.5 h-3.5')}
+                      <select id="selSexo-${escHtml(idAlumno)}" onchange="guardarSexoFicha('${escHtml(idAlumno)}', this.value)" aria-label="Sexo del alumno" class="bg-transparent outline-none font-extrabold pr-0.5 cursor-pointer">
+                        <option value="" ${alu.sexo ? '' : 'selected'} disabled>Sexo</option>
+                        <option value="M" ${alu.sexo === 'M' ? 'selected' : ''}>Hombre</option>
+                        <option value="F" ${alu.sexo === 'F' ? 'selected' : ''}>Mujer</option>
+                      </select>
+                    </label>
                     <span class="text-xs text-slate-400 truncate">${textoActividad(idAlumno) ? escHtml(textoActividad(idAlumno).replace(/^● /, '')) : ''}${act.entrenoHoy ? ' · entrenó hoy' : ''}</span>
                   </div>
                 </div>
@@ -1117,8 +1141,12 @@
     function textoActividad(id) {
       const a = actividadCoach[id];
       if (!a) return '';
-      if (a.enLinea) return '● En línea · ' + (a.origen === 'app' ? 'app' : 'web');
-      return haceCuanto(a.ultimaConexion) + (a.ultimaConexion && a.origen ? ' · ' + a.origen : '');
+      const origen = a.origen === 'app' ? 'app' : a.origen === 'web' ? 'web' : '';
+      if (a.enLinea) return '● En línea' + (origen ? ' · ' + origen : '');
+      // v23: tres estados — verde (en línea), ámbar (activo hace unos min, sin certeza), gris (desconectado)
+      if (a.reciente) return 'Activo ' + haceCuanto(a.ultimaConexion) + (origen ? ' · ' + origen : '');
+      if (!a.ultimaConexion) return 'Sin conexiones';
+      return 'Desconectado · ' + haceCuanto(a.ultimaConexion) + (origen ? ' · ' + origen : '');
     }
 
     function abrirActividadHoy() {
@@ -1130,11 +1158,11 @@
       if (!cont) return;
       const nombre = id => (alumnoPorId(id) || {}).nombre || 'Alumno';
       const lista = Object.values(actividadCoach).sort((x, y) =>
-        (y.entrenoHoy - x.entrenoHoy) || (y.enLinea - x.enLinea) || ((Date.parse(y.ultimaConexion) || 0) - (Date.parse(x.ultimaConexion) || 0)));
+        (y.entrenoHoy - x.entrenoHoy) || (y.enLinea - x.enLinea) || ((y.reciente ? 1 : 0) - (x.reciente ? 1 : 0)) || ((Date.parse(y.ultimaConexion) || 0) - (Date.parse(x.ultimaConexion) || 0)));
       cont.innerHTML = lista.map(a => `
         <button type="button" onclick="document.getElementById('modalActividadHoy').classList.add('hidden'); cambiarTabCoach('tabComparativaCoach'); cargarProgresoParaCoach('${escHtml(a.id)}')"
           class="w-full text-left flex items-center gap-3 px-3 py-2.5 rounded-xl border ${a.entrenoHoy ? 'bg-emerald-500/10 border-emerald-500/40' : 'bg-slate-950 border-slate-800'}">
-          <span class="w-2.5 h-2.5 rounded-full shrink-0 ${a.enLinea ? 'bg-emerald-400' : 'bg-slate-600'}"></span>
+          <span class="w-2.5 h-2.5 rounded-full shrink-0 ${a.enLinea ? 'bg-emerald-400' : a.reciente ? 'bg-amber-400' : 'bg-slate-600'}"></span>
           <span class="min-w-0 flex-1">
             <span class="block text-sm font-bold text-white truncate">${escHtml(nombre(a.id))}</span>
             <span class="block text-xs text-slate-400">${escHtml(textoActividad(a.id))}</span>
@@ -1209,25 +1237,31 @@
     }
 
     // ---- Clubes de honor (v12): el coach define metas por ejercicio del ranking ----
+    // v22: cada club tiene meta para hombres (kgH) y para mujeres (kgM); 0 = no aplica a ese sexo.
+    function clubesParaEdicion(clubes) {
+      return (clubes || []).map(c => ({ idEjercicio: c.idEjercicio, nombre: c.ejercicio, kgH: c.kgH === undefined ? c.kg : c.kgH, kgM: c.kgM === undefined ? c.kg : c.kgM }));
+    }
     function bloqueEditarClubes(d) {
       const ejs = d.ejercicios || [];
       const lista = clubesEdicion || [];
       const chips = lista.map((c, i) => `
         <span class="inline-flex items-center gap-1 ko-hi text-xs font-bold pl-3 pr-1 py-1 rounded-full">
-          ${icoRec('shield', 't-cian !text-[15px]', true)} ${escHtml(c.nombre)} · ${numRec(c.kg)} kg
+          ${icoRec('shield', 't-cian !text-[15px]', true)} ${escHtml(c.nombre)} · ${textoMetaClub(c)}
           <button onclick="quitarClub(${i})" aria-label="Quitar" class="tap w-6 h-6 rounded-full t-err flex items-center justify-center" title="Quitar">${icoRec('close', '!text-[16px]')}</button>
         </span>`).join('');
-      const cambiado = JSON.stringify(lista) !== JSON.stringify((d.clubes || []).map(c => ({ idEjercicio: c.idEjercicio, nombre: c.ejercicio, kg: c.kg })));
+      const cambiado = JSON.stringify(lista) !== JSON.stringify(clubesParaEdicion(d.clubes));
       const form = ejs.length ? `
-        <div class="grid grid-cols-[1fr_90px_auto] gap-2 items-end">
-          <div><label class="ko-lbl t-mu block mb-1">Ejercicio</label>
+        <div class="grid grid-cols-2 sm:grid-cols-[1fr_96px_96px_auto] gap-2 items-end">
+          <div class="col-span-2 sm:col-span-1"><label class="ko-lbl t-mu block mb-1">Ejercicio</label>
             <select id="clubEj" class="ko-in">${ejs.map((e, i) => `<option value="${i}">${escHtml(e.nombre)}</option>`).join('')}</select></div>
-          <div><label class="ko-lbl t-mu block mb-1">Meta (kg)</label>
-            <input id="clubKg" type="number" inputmode="decimal" min="1" max="1000" step="0.5" placeholder="100" class="ko-in"></div>
-          <button onclick="agregarClub()" ${lista.length >= 10 ? 'disabled' : ''} class="ko-btn2 h-[40px] px-3 text-xs">${icoRec('add', '!text-[18px]')}</button>
+          <div><label for="clubKgH" class="ko-lbl t-mu block mb-1">Hombres (kg)</label>
+            <input id="clubKgH" type="number" inputmode="decimal" min="0" max="1000" step="0.5" placeholder="100" class="ko-in"></div>
+          <div><label for="clubKgM" class="ko-lbl t-mu block mb-1">Mujeres (kg)</label>
+            <input id="clubKgM" type="number" inputmode="decimal" min="0" max="1000" step="0.5" placeholder="50" class="ko-in"></div>
+          <button onclick="agregarClub()" ${lista.length >= 10 ? 'disabled' : ''} aria-label="Agregar club" class="ko-btn2 h-[40px] px-3 text-xs col-span-2 sm:col-span-1">${icoRec('add', '!text-[18px]')}</button>
         </div>` : '<p class="text-xs t-dim">Primero elige los ejercicios del ranking.</p>';
       return `<div class="ko-card">${tituloRec('workspace_premium', 'Editar clubes de honor')}
-        <p class="text-xs t-mu mb-3">Hasta 10 metas. Solo cuentan los récords que tú apruebas. Ej.: Press banca 100 kg.</p>
+        <p class="text-xs t-mu mb-3">Hasta 10 metas. Solo cuentan los récords que tú apruebas. Pon una meta para hombres y otra para mujeres (deja vacía la que no aplique). Ej.: Press banca · Hombres 100 kg · Mujeres 50 kg.</p>
         <div class="flex flex-wrap gap-2 mb-3">${chips || '<span class="text-xs t-dim">Todavía no creaste clubes.</span>'}</div>
         ${form}
         <button onclick="guardarClubesCoach()" id="btnGuardarClubes" ${cambiado ? '' : 'disabled'} class="ko-btn w-full text-xs py-3 mt-3">${ico('save', 'w-4 h-4')} Guardar clubes</button>
@@ -1236,12 +1270,14 @@
     function agregarClub() {
       const ejs = (recordsData && recordsData.ejercicios) || [];
       const e = ejs[parseInt(document.getElementById('clubEj').value, 10)];
-      const kg = Math.round(parseFloat(String(document.getElementById('clubKg').value).replace(',', '.')) * 10) / 10;
+      const leer = id => { const n = Math.round(parseFloat(String(document.getElementById(id).value).replace(',', '.')) * 10) / 10; return n > 0 ? n : 0; };
+      const kgH = leer('clubKgH'), kgM = leer('clubKgM');
       if (!e) return;
-      if (!(kg > 0 && kg <= 1000)) return mostrarToast('Escribe la meta en kg (1 a 1000).');
+      if (!(kgH > 0 || kgM > 0)) return mostrarToast('Escribe la meta para hombres, para mujeres o ambas (en kg).');
+      if (kgH > 1000 || kgM > 1000) return mostrarToast('La meta máxima es 1000 kg.');
       clubesEdicion = clubesEdicion || [];
-      if (clubesEdicion.some(c => c.nombre === e.nombre && c.kg === kg)) return mostrarToast('Ese club ya existe.');
-      clubesEdicion.push({ idEjercicio: e.idEjercicio, nombre: e.nombre, kg: kg });
+      if (clubesEdicion.some(c => c.nombre === e.nombre && c.kgH === kgH && c.kgM === kgM)) return mostrarToast('Ese club ya existe.');
+      clubesEdicion.push({ idEjercicio: e.idEjercicio, nombre: e.nombre, kgH, kgM });
       renderRecords();
     }
     function quitarClub(i) { clubesEdicion.splice(i, 1); renderRecords(); }
@@ -1250,7 +1286,7 @@
       GS().withSuccessHandler(res => {
         mostrarToast((res && res.success ? '✅ ' : '❌ ') + ((res && (res.mensaje || res.error)) || ''));
         cargarRecords(recordsContenedor);
-      }).guardarClubes(clubesEdicion || []);
+      }).guardarClubes((clubesEdicion || []).map(c => Object.assign({}, c, { kg: c.kgH || c.kgM })));   // kg: para un Apps Script anterior a v22
     }
 
 
@@ -1757,6 +1793,24 @@
           mostrarToast('✅ Nivel actualizado: ' + NIVELES[sel][1] + ' · ' + NIVELES[sel][2]);
         })
         .actualizarNivelAlumno(id, nivel);
+    }
+
+    /** v22: el coach marca el sexo del alumno (se usa en el ranking y en las metas de los clubes de honor). */
+    function guardarSexoFicha(id, sexo) {
+      const sel = document.getElementById('selSexo-' + id); if (sel) sel.disabled = true;
+      GS()
+        .withFailureHandler(err => { if (sel) sel.disabled = false; avisar((err && err.message) || 'No se pudo guardar.', 'error'); })
+        .withSuccessHandler(res => {
+          if (sel) sel.disabled = false;
+          if (!res || !res.success) return avisar((res && res.error) || 'No se pudo guardar.', 'error');
+          const a = alumnoPorId(id); if (a) a.sexo = res.sexo;
+          try { const c = leerCacheSesion(); if (c && Array.isArray(c.alumnos)) { const x = c.alumnos.find(z => z.id === id); if (x) { x.sexo = res.sexo; LS.set(CLAVE_CACHE_SESION, JSON.stringify(c)); } } } catch (e) {}
+          const lbl = sel && sel.closest('label');
+          if (lbl) lbl.className = lbl.className.replace(/bg-amber-500\/10 border-amber-500\/40 text-amber-300/, 'bg-sky-500/10 border-sky-500/40 text-sky-300');
+          if (typeof recordsData !== 'undefined') recordsData = null;   // el muro se recalcula con el sexo nuevo
+          mostrarToast('✅ ' + res.mensaje);
+        })
+        .guardarSexoAlumno(id, sexo);
     }
 
     // ==================== v18 · AVANCE DEL ALUMNO EN VIVO (ficha del coach) ====================

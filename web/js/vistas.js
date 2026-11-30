@@ -54,42 +54,7 @@
     ).reverse().join('');
 
     contenedorCards.innerHTML = `
-  <!-- Tarjeta Peso (Cyan) -->
-  <div onclick="abrirModalComposicion('${ultimaEval ? ultimaEval.peso : '-'}', '${ultimaEval ? ultimaEval.grasaCorporal : '-'}', '${ultimaEval ? (ultimaEval.sexo || '') : ''}')" 
-       class="bg-panel p-4 rounded-2xl border border-neon-cyan/30 flex flex-col justify-center cursor-pointer transition-all relative overflow-hidden group">
-    <div class="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-transparent via-neon-cyan to-transparent opacity-50 group-hover:opacity-100 transition-opacity"></div>
-    <span class="text-[11px] uppercase text-neon-cyan/80 font-bold tracking-widest block mb-1">Masa Total</span>
-    <span class="text-3xl font-black text-white">${ultimaEval && ultimaEval.peso ? ultimaEval.peso + '<span class="text-sm text-neon-cyan">KG</span>' : '-'}</span>
-    <span class="text-[11px] text-neon-cyan font-bold uppercase mt-2 tracking-[0.2em]">Escaneo HUD ▾</span>
-  </div>
-  
-  <!-- Tarjeta Grasa (Orange Neon) -->
-  <div onclick="abrirModalMetrica('GRASA', '${ultimaEval ? ultimaEval.grasaCorporal : '-'}', '${ultimaEval ? ultimaEval.sexo : ''}', '${ultimaEval ? ultimaEval.edad : ''}')" 
-       class="bg-panel p-4 rounded-2xl border border-neon-orange/30 flex flex-col justify-center cursor-pointer transition-all relative group">
-    <div class="absolute top-0 right-0 w-1 h-full bg-gradient-to-b from-transparent via-neon-orange to-transparent opacity-50"></div>
-    <span class="text-[11px] uppercase text-neon-orange/80 font-bold tracking-widest block mb-1">Tejido Adiposo</span>
-    <span class="text-3xl font-black text-white">${grasaData.val}</span>
-    <span class="text-[11px] text-neon-orange font-black mt-2 tracking-wider bg-neon-orange/10 px-2 py-0.5 rounded inline-block max-w-full leading-tight border border-neon-orange/30">${grasaData.class}</span>
-  </div>
-
-  <!-- Tarjeta IMC (Green Neon) -->
-  <div onclick="abrirModalMetrica('IMC', '${ultimaEval ? ultimaEval.imc : '-'}', '${ultimaEval ? ultimaEval.sexo : ''}')" 
-       class="bg-panel p-4 rounded-2xl border border-[#34d399]/30 flex flex-col justify-center cursor-pointer transition-all relative group">
-    <span class="text-[11px] uppercase text-[#34d399]/80 font-bold tracking-widest block mb-1">Índice IMC</span>
-    <span class="text-3xl font-black text-white">${imcData.val}</span>
-    <div class="mt-2 w-full bg-[#020617] h-1.5 rounded-full overflow-hidden border border-[#34d399]/20">
-        <div class="bg-[#34d399] h-full" style="width: ${imcPct}%;"></div>
-    </div>
-    <span class="text-[11px] text-[#34d399] mt-1.5 tracking-widest uppercase">Rango: ${imcData.class}</span>
-  </div>
-
-  <!-- Tarjeta V-Taper (Purple Neon) -->
-  <div onclick="abrirModalMetrica('VTAPER', '${vTaperRatio}', '${ultimaEval ? ultimaEval.sexo : ''}')" 
-       class="bg-panel p-4 rounded-2xl border border-purple-500/30 flex flex-col justify-center cursor-pointer transition-all relative group">
-    <span class="text-[11px] uppercase text-purple-400/80 font-bold tracking-widest block mb-1">Ratio V-Taper</span>
-    <span class="text-3xl font-black text-white">${vTaperRatio}</span>
-    <span class="text-[11px] text-purple-400 font-black mt-2 tracking-wider bg-purple-500/10 px-2 py-0.5 rounded inline-block max-w-full leading-tight border border-purple-500/30">${vTaperData.class}</span>
-  </div>
+  ${tarjetasCuerpo(progreso)}
 
   <!-- Tarjeta Día Actual (Tech Estándar) -->
   <div class="bg-panel p-4 rounded-2xl border border-slate-700/50 flex flex-col justify-center shadow-lg relative overflow-hidden">
@@ -716,6 +681,137 @@
       }
     }
 
+    // ==================== v22 · TARJETAS DEL CUERPO (Inicio del alumno) ====================
+    // Barra de rango con las mismas zonas que la tabla de cada métrica + tendencia; al tocar, hoja con explicación sencilla.
+    const ZONA_COLOR = { purple: 'bg-purple-400', emerald: 'bg-emerald-400', amber: 'bg-amber-400', rose: 'bg-rose-400', orange: 'bg-orange-400' };
+    const ZONA_TXT = { purple: 'text-purple-300', emerald: 'text-emerald-300', amber: 'text-amber-300', rose: 'text-rose-300', orange: 'text-orange-300' };
+    const numEval = v => { const n = parseFloat(String(v === undefined || v === null ? '' : v).replace('%', '').replace(',', '.')); return isFinite(n) && n > 0 ? n : null; };
+    const fmtNum = (n, d) => n === null ? '—' : (Math.round(n * Math.pow(10, d)) / Math.pow(10, d)).toLocaleString('es-PE', { minimumFractionDigits: d, maximumFractionDigits: d });
+    /** Definición de cada métrica: valor de una evaluación, tabla de zonas, escala visual y textos sencillos. */
+    function metricasCuerpo(e) {
+      const sx = String((e && e.sexo) || '').toUpperCase(), edad = e && e.edad;
+      return {
+        PESO: { titulo: 'Masa total', unidad: 'kg', dec: 1, mejor: 0, valor: x => numEval(x.peso),
+          que: 'Es tu peso en la balanza. Por sí solo no dice si es grasa o músculo: míralo junto a tu porcentaje de grasa.' },
+        GRASA: { titulo: 'Grasa corporal', unidad: '%', dec: 1, mejor: -1, valor: x => numEval(x.grasaCorporal),
+          tabla: () => evaluarGrasa(1, sx, edad).tabla, escala: t => [Math.max(3, t[0].limite - 8), t[2].limite + 12],
+          que: 'Es qué parte de tu peso es grasa. Tu coach la calcula con los pliegues de la piel. Comparada con personas de tu edad y sexo.' },
+        IMC: { titulo: 'IMC', unidad: '', dec: 1, mejor: -1, valor: x => numEval(x.imc),
+          tabla: () => evaluarIMC(1, sx).tabla, escala: () => [15, 40],
+          que: 'Compara tu peso con tu estatura. Es solo una referencia: no distingue músculo de grasa, por eso en personas musculosas suele salir alto.' },
+        VTAPER: { titulo: 'V-Taper', unidad: '', dec: 2, mejor: 1, valor: x => { const h = numEval(x.hombros), c = numEval(x.cintura); return h && c ? h / c : null; },
+          tabla: () => clasificarVTaper(1, sx).tabla, escala: () => sx === 'M' ? [1.1, 1.8] : [1.0, 1.6],
+          que: 'Divide el ancho de tus hombros entre el de tu cintura. Mientras más alto, más se nota la forma en V de la espalda.' }
+      };
+    }
+    function zonaDe(tabla, v) { for (const t of tabla) if (v <= t.limite) return t; return tabla[tabla.length - 1]; }
+    function barraZonas(tabla, escala, v) {
+      const [a, b] = escala, pos = x => Math.max(0, Math.min(100, (x - a) / (b - a) * 100));
+      let prev = 0;
+      const segs = tabla.map(t => { const fin = pos(t.limite); const w = Math.max(0, fin - prev); prev = Math.max(prev, fin); return `<div class="${ZONA_COLOR[t.color] || 'bg-slate-500'} opacity-70" style="width:${w}%"></div>`; }).join('');
+      return `<div class="relative h-2 rounded-full overflow-hidden flex bg-slate-800">${segs}</div>
+        <div class="relative h-0"><span class="absolute -top-3.5 w-1.5 h-5 rounded-full bg-white ring-2 ring-slate-950" style="left:calc(${pos(v)}% - 3px)"></span></div>`;
+    }
+    function tendenciaCuerpo(def, lista) {
+      const vals = lista.map(def.valor).filter(x => x !== null);
+      if (vals.length < 2) return '';
+      const d = vals[vals.length - 1] - vals[vals.length - 2];
+      if (Math.abs(d) < Math.pow(10, -def.dec) / 2) return `<span class="text-slate-400">= igual que la anterior</span>`;
+      const bien = def.mejor === 0 ? null : (d * def.mejor > 0);
+      const col = bien === null ? 'text-slate-300' : bien ? 'text-emerald-300' : 'text-rose-300';
+      return `<span class="${col} inline-flex items-center gap-0.5">${ico(d < 0 ? 'trending-down' : 'trending-up', 'w-3.5 h-3.5')}${d > 0 ? '+' : '−'}${fmtNum(Math.abs(d), def.dec)}${def.unidad === '%' ? ' %' : def.unidad ? ' ' + def.unidad : ''} desde la anterior</span>`;
+    }
+    function tarjetasCuerpo(progreso) {
+      const lista = progreso || [], e = lista.length ? lista[lista.length - 1] : null;
+      const M = metricasCuerpo(e);
+      return ['PESO', 'GRASA', 'IMC', 'VTAPER'].map(k => {
+        const def = M[k], v = e ? def.valor(e) : null;
+        let barra = '', estado = '';
+        if (v !== null && def.tabla) {
+          const t = def.tabla(), z = zonaDe(t, v);
+          barra = barraZonas(t, def.escala(t), v);
+          estado = `<span class="${ZONA_TXT[z.color] || 'text-slate-300'} font-black">${escHtml(z.nombre.split(' / ')[0])}</span>`;
+        } else if (v !== null && k === 'PESO') {
+          const g = numEval(e.grasaCorporal);
+          barra = g ? `<div class="h-2 rounded-full overflow-hidden flex bg-slate-800"><div class="bg-orange-400 opacity-80" style="width:${Math.min(100, g)}%"></div><div class="bg-cyan-400 opacity-70 flex-1"></div></div>` : '';
+          estado = g ? `<span class="text-slate-300 font-bold"><span class="text-orange-300">${fmtNum(v * g / 100, 1)} kg grasa</span> · <span class="text-cyan-300">${fmtNum(v * (1 - g / 100), 1)} kg magra</span></span>` : '';
+        }
+        const und = def.unidad === '%' ? '%' : def.unidad;
+        return `<button type="button" onclick="abrirDetalleCuerpo('${k}')" aria-label="${def.titulo}: ${v === null ? 'sin datos' : fmtNum(v, def.dec) + ' ' + und}. Toca para ver qué significa"
+          class="bg-panel text-left p-4 rounded-2xl border border-slate-700/60 hover:border-emerald-500/50 active:scale-[0.98] transition flex flex-col gap-2">
+          <span class="text-[11px] uppercase text-slate-400 font-bold tracking-widest">${def.titulo}</span>
+          <span class="text-3xl font-black text-white leading-none">${v === null ? '—' : fmtNum(v, def.dec)}<span class="text-sm text-slate-400 font-bold ml-0.5">${v === null ? '' : und}</span></span>
+          ${barra}
+          <span class="text-xs leading-tight">${estado}</span>
+          <span class="text-[11px] leading-tight">${tendenciaCuerpo(def, lista)}</span>
+          <span class="mt-auto text-[11px] font-bold text-emerald-400 inline-flex items-center gap-0.5">Ver qué significa ${ico('chevron-right', 'w-3.5 h-3.5')}</span>
+        </button>`;
+      }).join('');
+    }
+    function consejoCuerpo(k, z) {
+      const c = z ? z.color : '';
+      if (k === 'GRASA') return c === 'rose' ? 'Bajar alrededor de 1 % al mes es un ritmo sano. La constancia en el entrenamiento y en la comida es lo que más ayuda; tu coach ajusta la rutina con este dato.'
+        : c === 'amber' ? 'Estás en un rango saludable. Si quieres verte más definido, conversa con tu coach para ajustar la rutina.' : 'Excelente nivel. Mantén la constancia para conservarlo.';
+      if (k === 'IMC') return c === 'emerald' ? 'Tu peso está en el rango saludable para tu estatura.' : 'Úsalo solo como referencia: tu porcentaje de grasa dice mejor si ese peso es músculo o grasa.';
+      if (k === 'VTAPER') return c === 'rose' || c === 'amber' ? 'Sube trabajando hombros y espalda, y bajando la cintura con constancia.' : 'Muy buena proporción. Mantén el trabajo de hombros y espalda.';
+      return 'Lo importante es cómo cambia junto a tu grasa: si el peso baja y la grasa también, vas bien.';
+    }
+    function graficoMini(puntos, dec) {
+      if (puntos.length < 2) return '<p class="text-xs text-slate-500">Con tu próxima evaluación verás aquí cómo cambia.</p>';
+      const W = 300, H = 90, vs = puntos.map(p => p.v), mn = Math.min(...vs), mx = Math.max(...vs), r = (mx - mn) || 1;
+      const xy = puntos.map((p, i) => [12 + i * (W - 24) / (puntos.length - 1), 12 + (1 - (p.v - mn) / r) * (H - 34)]);
+      return `<svg viewBox="0 0 ${W} ${H}" class="w-full h-24" role="img" aria-label="Evolución en ${puntos.length} evaluaciones">
+        <polyline points="${xy.map(c => c.join(',')).join(' ')}" fill="none" stroke="#34d399" stroke-width="2.5" stroke-linejoin="round"/>
+        ${xy.map((c, i) => `<circle cx="${c[0]}" cy="${c[1]}" r="3.5" fill="#34d399"/><text x="${c[0]}" y="${H - 4}" text-anchor="middle" font-size="9" fill="#94a3b8">${escHtml(String(puntos[i].f).slice(5).split('-').reverse().join('/'))}</text><text x="${c[0]}" y="${c[1] - 6}" text-anchor="middle" font-size="9" fill="#e2e8f0">${fmtNum(puntos[i].v, dec)}</text>`).join('')}
+      </svg>`;
+    }
+    function abrirDetalleCuerpo(k) {
+      const lista = (estadoGlobal.progresoActual || []).slice(), e = lista.length ? lista[lista.length - 1] : null;
+      const def = metricasCuerpo(e)[k], v = e ? def.valor(e) : null;
+      if (v === null) return mostrarToast('Aún no hay un valor registrado. Aparecerá tras tu próxima evaluación.');
+      let zona = null, escalaHtml = '', extra = '';
+      if (def.tabla) {
+        const t = def.tabla(); zona = zonaDe(t, v);
+        escalaHtml = `<div class="mt-1">${barraZonas(t, def.escala(t), v)}</div>
+          <div class="flex flex-wrap gap-x-3 gap-y-1 mt-4">${t.map(z => `<span class="text-[11px] text-slate-300 inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full ${ZONA_COLOR[z.color]}"></span>${escHtml(z.nombre.split(' / ')[0])} <span class="text-slate-500">${escHtml(z.rangoTxt)}</span></span>`).join('')}</div>`;
+      } else {
+        const g = numEval(e.grasaCorporal);
+        if (g) extra = `<p class="text-sm text-slate-300 mt-2">De tus ${fmtNum(v, 1)} kg, <b class="text-orange-300">${fmtNum(v * g / 100, 1)} kg son grasa</b> y <b class="text-cyan-300">${fmtNum(v * (1 - g / 100), 1)} kg son masa magra</b> (músculo, huesos, agua).</p>`;
+      }
+      const puntos = lista.map(x => ({ v: def.valor(x), f: x.fecha })).filter(p => p.v !== null).slice(-6);
+      const und = def.unidad === '%' ? '%' : def.unidad;
+      let hoja = document.getElementById('hojaCuerpo');
+      if (!hoja) {
+        hoja = document.createElement('div'); hoja.id = 'hojaCuerpo';
+        hoja.className = 'fixed inset-0 z-[70] bg-black/70 flex items-end sm:items-center justify-center';
+        hoja.addEventListener('click', ev => { if (ev.target === hoja) cerrarDetalleCuerpo(); });
+        document.body.appendChild(hoja);
+      }
+      hoja.innerHTML = `<div role="dialog" aria-modal="true" aria-labelledby="hcTitulo" class="w-full sm:max-w-md max-h-[90vh] overflow-y-auto bg-slate-900 border border-slate-700 rounded-t-3xl sm:rounded-3xl p-5">
+        <div class="flex items-start justify-between gap-3">
+          <div><p id="hcTitulo" class="text-[11px] uppercase font-black tracking-widest text-slate-400">${def.titulo}</p>
+            <p class="text-4xl font-black text-white leading-tight">${fmtNum(v, def.dec)}<span class="text-lg text-slate-400 ml-1">${und}</span></p>
+            ${zona ? `<span class="inline-block mt-1 text-xs font-black px-2 py-0.5 rounded-md bg-slate-800 ${ZONA_TXT[zona.color]}">${escHtml(zona.nombre)}</span>` : ''}</div>
+          <button type="button" onclick="cerrarDetalleCuerpo()" aria-label="Cerrar" class="w-11 h-11 shrink-0 rounded-xl bg-slate-800 text-slate-200 flex items-center justify-center">${ico('x', 'w-5 h-5')}</button>
+        </div>
+        <h4 class="mt-4 text-sm font-black text-white">¿Qué es?</h4>
+        <p class="text-sm text-slate-300 leading-relaxed">${def.que}</p>${extra}
+        ${escalaHtml ? `<h4 class="mt-4 mb-3 text-sm font-black text-white">¿Dónde estás?</h4>${escalaHtml}` : ''}
+        <h4 class="mt-5 text-sm font-black text-white">Tu evolución</h4>
+        ${graficoMini(puntos, def.dec)}
+        <h4 class="mt-3 text-sm font-black text-white">¿Qué hago?</h4>
+        <p class="text-sm text-slate-300 leading-relaxed">${consejoCuerpo(k, zona)}</p>
+      </div>`;
+      hoja.classList.remove('hidden');
+      document.body.style.overflow = 'hidden';
+      setTimeout(() => { const b = hoja.querySelector('button[aria-label="Cerrar"]'); if (b) b.focus(); }, 50);
+    }
+    function cerrarDetalleCuerpo() {
+      const h = document.getElementById('hojaCuerpo'); if (h) h.classList.add('hidden');
+      document.body.style.overflow = '';
+    }
+    document.addEventListener('keydown', ev => { if (ev.key === 'Escape') { const h = document.getElementById('hojaCuerpo'); if (h && !h.classList.contains('hidden')) cerrarDetalleCuerpo(); } });
+
     // ==================== TARJETAS DE RUTINA (AGRUPACIÓN DE BI-SERIE, TRI-SERIE Y DROP SET) ====================
     function clasificarTipoSerie(tipoRaw) {
       const t = normalizarDia(tipoRaw || 'NORMAL');
@@ -919,40 +1015,43 @@
           if (bloque.tipo === 'ASCENDING') {
             config = { colorBorde: 'border-amber-500/50', badgeBg: 'bg-amber-500/20 text-amber-400 border-amber-500/40', titulo: '' + ico('trending-up', 'w-4 h-4') + ' ASCENDING SERIES (SUBIENDO PESO)', etiquetaPaso: 'Serie', colorTextoPaso: 'text-amber-400', txtSecundario: 'Subir Peso' };
           } else if (bloque.tipo === 'PIRAMIDE') {
-            config = { colorBorde: 'border-blue-500/50', badgeBg: 'bg-blue-500/20 text-blue-400 border-blue-500/40', titulo: '' + ico('arrow-up-down', 'w-4 h-4') + ' PIRÁMIDE COMPLETA (5 SERIES SEGUIDAS)', etiquetaPaso: 'Fase', colorTextoPaso: 'text-blue-400', txtSecundario: 'Ajustar Peso' };
+            config = { colorBorde: 'border-blue-500/50', badgeBg: 'bg-blue-500/20 text-blue-400 border-blue-500/40', titulo: '' + ico('arrow-up-down', 'w-4 h-4') + ' PIRÁMIDE COMPLETA', etiquetaPaso: 'Fase', colorTextoPaso: 'text-blue-400', txtSecundario: 'Ajustar Peso' };
           }
 
-          const filasDropHTML = caidasReps.map((repNum, dropIdx) => {
-            const dropLoadKey = kp(idx, 'carga_d' + (dropIdx + 1));
-            const dropCheckKey = kp(idx, 'ok_d' + (dropIdx + 1));
-            const pesoDrop = leerProg(dropLoadKey) || '';
-            const checkDrop = leerProg(dropCheckKey) === 'true';
-            
-            // Lógica de etiquetas: Las primeras 3 suben (idx 0,1,2), las últimas 2 bajan (idx 3,4) para Pirámide
-            let etiquetaBajada = dropIdx === 0 ? 'Peso Inicial' : `${ico('flame', 'w-4 h-4')} ${config.txtSecundario}`;
-            if (bloque.tipo === 'PIRAMIDE' && dropIdx > 0) {
-              etiquetaBajada = dropIdx < 3 ? '' + ico('trending-up', 'w-4 h-4') + ' Subir Peso' : '' + ico('trending-down', 'w-4 h-4') + ' Bajar Peso';
-            }
-
-            return `
+          // v22: S series × P partes, con el peso sugerido de cada parte (±20 %, redondeado a 2,5 kg)
+          const P = caidasReps.length, S = cuantasSeries(r);
+          const lect = lectoresParte(campo => kp(idx, campo), diaNorm);
+          let filasDropHTML = '';
+          for (let n = 1; n <= S; n++) {
+            if (S > 1) filasDropHTML += `<p class="text-[11px] font-black uppercase tracking-wider text-slate-400 mt-2">Serie ${n} de ${S}</p>`;
+            filasDropHTML += caidasReps.map((repNum, dropIdx) => {
+              const d = dropIdx + 1, g = indiceParte(n, d, P);
+              const dropLoadKey = kp(idx, 'carga_d' + g);
+              const dropCheckKey = kp(idx, 'ok_d' + g);
+              const pesoDrop = leerProg(dropLoadKey) || '';
+              const checkDrop = leerProg(dropCheckKey) === 'true';
+              const et = etiquetaParte(bloque.tipo, caidasReps, d);
+              const sug = sugeridoParte(bloque.tipo, caidasReps, n, d, lect.leer, lect.pasada);
+              return `
               <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-950/90 border ${checkDrop ? 'border-emerald-500/50' : 'border-slate-800'} px-3 py-2.5 rounded-xl text-xs">
-                <div class="flex items-center gap-2">
-                  <span class="font-extrabold ${config.colorTextoPaso}">${config.etiquetaPaso} ${dropIdx + 1}:</span>
-                  <span class="font-bold text-white bg-slate-900 px-2 py-0.5 rounded border border-slate-800">${escHtml(repNum)} Reps</span>
-                  <span class="text-[11px] font-semibold ${dropIdx === 0 ? 'text-slate-400' : (etiquetaBajada.includes('Bajar') ? 'text-rose-300' : 'text-emerald-300')}">${etiquetaBajada}</span>
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="font-extrabold ${config.colorTextoPaso}">Parte ${d}:</span>
+                  <span class="font-bold text-white bg-slate-900 px-2 py-0.5 rounded border border-slate-800">${escHtml(repNum)} reps</span>
+                  <span class="text-[11px] font-bold inline-flex items-center gap-1 ${et.color}">${ico(et.icono, 'w-3.5 h-3.5')} ${et.texto}</span>
+                  ${sug && !pesoDrop ? `<span class="text-[11px] font-semibold text-slate-400">· sugerido <b class="text-slate-200">${escHtml(kgTxt(String(sug)))}</b></span>` : ''}
                 </div>
                 <div class="flex items-center gap-2">
-                  <input type="text" value="${escHtml(pesoDrop)}" placeholder="Ej. 20kg"
-                    onchange="guardarCargaEjercicio('${dropLoadKey}', this.value)"
-                    class="w-20 p-1 bg-slate-900 border border-slate-700 rounded-lg text-emerald-400 font-bold text-center text-xs">
-                  <button aria-label="Marcar serie del drop set" onclick="alternarCheckSubDrop('${dropCheckKey}', '${storageKey}', ${caidasReps.length}, '${userId}', '${hoyKey}', '${diaNorm}', ${idx})"
+                  <input type="text" inputmode="decimal" value="${escHtml(pesoDrop)}" placeholder="${sug ? escHtml(String(sug).replace('.', ',')) + ' kg' : 'kg'}" aria-label="Peso de la parte ${d}${S > 1 ? ' de la serie ' + n : ''}"
+                    onchange="guardarCargaEjercicio('${dropLoadKey}', this.value); seleccionarDiaRutina(estadoGlobal.diaSeleccionado)"
+                    class="w-20 p-1 bg-slate-900 border border-slate-700 rounded-lg text-emerald-400 font-bold text-center text-xs placeholder:text-slate-500">
+                  <button aria-label="Marcar la parte ${d}${S > 1 ? ' de la serie ' + n : ''}" onclick="alternarCheckSubDrop('${dropCheckKey}', '${storageKey}', ${P * S}, '${dropLoadKey}', '${sug || ''}')"
                     class="px-2.5 py-1 rounded-lg font-bold border transition ${checkDrop ? 'bg-emerald-500 text-slate-950 border-emerald-400' : 'bg-slate-900 text-slate-400 border-slate-700'}">
                     [✓]
                   </button>
                 </div>
-              </div>
-            `;
-          }).join('');
+              </div>`;
+            }).join('');
+          }
 
           return `
             <div class="bg-slate-900 border-2 ${estaMarcado ? 'border-emerald-500/60 opacity-75' : config.colorBorde} rounded-2xl p-4 sm:p-5 mb-5 shadow-lg">
@@ -976,10 +1075,10 @@
 
               ${gifEj(r)}
 
-              ${filaEspecs(r, segDescanso, 'Fases')}
+              ${filaEspecs(r, segDescanso, 'Series')}
 
               <div class="space-y-2 mt-2 pt-3 border-t border-slate-800">
-                <p class="text-xs text-slate-400 font-semibold">${ico('arrow-down', 'w-4 h-4')} Registra el peso en cada paso de la secuencia:</p>
+                <p class="text-xs text-slate-400 font-semibold">${ico('arrow-down', 'w-4 h-4')} Cada serie tiene ${caidasReps.length} partes seguidas. El peso sugerido se calcula desde la parte 1; anota el que usaste de verdad:</p>
                 ${filasDropHTML}
               </div>
             </div>
@@ -1040,7 +1139,7 @@
     function avanceItemRutina(it, kp, tipo) {
       const r = it.data, idx = it.idx;
       if (tipo === 'DROPSET' || tipo === 'ASCENDING' || tipo === 'PIRAMIDE') {
-        const fases = fasesEspeciales(r, tipo).length;
+        const fases = fasesEspeciales(r, tipo).length * cuantasSeries(r);   // v22: series × partes
         let h = 0; for (let d = 1; d <= fases; d++) if (leerProg(kp(idx, 'ok_d' + d)) === 'true') h++;
         const ok = leerProg(kp(idx, 'ok')) === 'true';
         return { hechas: ok ? fases : h, total: fases, ok: ok || h >= fases };
@@ -1053,6 +1152,50 @@
     function fasesEspeciales(r, tipo) {
       const partes = String(r.repeticiones || '').split(/[-/,]+/).map(x => x.trim()).filter(Boolean);
       return partes.length >= 2 ? partes : (tipo === 'PIRAMIDE' ? ['12', '10', '8', '10', '12'] : ['8', '10', '12']);
+    }
+
+    // ==================== v22 · SERIES ESPECIALES POR PARTES ====================
+    // Una serie especial = P partes seguidas (drop set, ascendente, pirámide). Si el coach pone S series,
+    // se repiten las P partes S veces. Claves: carga_d{g} / ok_d{g}, con g = (serie − 1) × P + parte;
+    // así la serie 1 usa las mismas claves de siempre y el servidor ya las cuenta para marcas y progreso.
+    const indiceParte = (n, d, P) => (n - 1) * P + d;
+    const repsNum = x => { const m = /\d+/.exec(String(x || '')); return m ? +m[0] : NaN; };
+    const numKg = v => { const n = parseFloat(String(v || '').replace(',', '.')); return n > 0 ? n : 0; };
+    const redondear25 = x => Math.max(2.5, Math.round(x / 2.5) * 2.5);
+    /** Cuánto cambia el peso de la parte d respecto a la anterior: drop −20 %, ascendente +20 %,
+     *  pirámide según las repeticiones (menos reps → +20 %, más reps → −20 %, iguales → mismo peso). */
+    function factorParte(tipo, partes, d) {
+      if (d <= 1) return 1;
+      if (tipo === 'DROPSET') return 0.8;
+      if (tipo === 'ASCENDING') return 1.2;
+      const a = repsNum(partes[d - 2]), b = repsNum(partes[d - 1]);
+      if (isNaN(a) || isNaN(b) || a === b) return 1;
+      return b < a ? 1.2 : 0.8;
+    }
+    /** Peso sugerido (kg, número) de la parte d de la serie n. leer(campo) = lo anotado hoy; pasada(campo) = semana pasada. */
+    function sugeridoParte(tipo, partes, n, d, leer, pasada) {
+      const P = partes.length;
+      if (d === 1) {
+        for (let m = n; m >= 1; m--) { const v = numKg(leer('carga_d' + indiceParte(m, 1, P))); if (v) return v; }
+        return numKg(pasada('carga_d' + indiceParte(n, 1, P))) || numKg(pasada('carga_d1'));
+      }
+      const prev = numKg(leer('carga_d' + indiceParte(n, d - 1, P))) || sugeridoParte(tipo, partes, n, d - 1, leer, pasada);
+      return prev ? redondear25(prev * factorParte(tipo, partes, d)) : 0;
+    }
+    /** Etiqueta de la parte: «Peso inicial», «Baja 20 %», «Sube 20 %» o «Mismo peso». */
+    function etiquetaParte(tipo, partes, d) {
+      if (d === 1) return { texto: 'Peso inicial', icono: 'dumbbell', clase: 'bg-slate-800 text-slate-200 border-slate-700', color: 'text-slate-300' };
+      const f = factorParte(tipo, partes, d);
+      if (f > 1) return { texto: 'Sube 20 %', icono: 'trending-up', clase: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40', color: 'text-emerald-300' };
+      if (f < 1) return { texto: 'Baja 20 %', icono: 'trending-down', clase: 'bg-rose-500/15 text-rose-300 border-rose-500/40', color: 'text-rose-300' };
+      return { texto: 'Mismo peso', icono: 'equal', clase: 'bg-sky-500/15 text-sky-300 border-sky-500/40', color: 'text-sky-300' };
+    }
+    /** Lectores para sugeridoParte a partir de la función de claves del día. */
+    function lectoresParte(kpIdx, diaNorm) {
+      return {
+        leer: campo => leerProg(kpIdx(campo)) || '',
+        pasada: campo => valorSemanaPasada(diaNorm, txtClave(kpIdx(campo))) || ''
+      };
     }
     /** Último kg anotado en un ejercicio (esta semana) o el de la semana pasada. */
     function kgReferencia(it, kp, diaNorm) {
@@ -1148,9 +1291,10 @@
       escribirProg(storageKey, actual ? 'false' : 'true');
       seleccionarDiaRutina(estadoGlobal.diaSeleccionado);
     }
-    function alternarCheckSubDrop(dropCheckKey, mainStorageKey, totalDrops) {
+    function alternarCheckSubDrop(dropCheckKey, mainStorageKey, totalDrops, cargaKey, sugerido) {
       const actual = leerProg(dropCheckKey) === 'true';
       escribirProg(dropCheckKey, actual ? 'false' : 'true');
+      if (!actual && cargaKey && sugerido && !leerProg(cargaKey)) escribirProg(cargaKey, String(sugerido));   // v22
       const base = dropCheckKey.replace(/_d\d+$/, '');
       let todas = true;
       for (let d = 1; d <= totalDrops; d++) { if (leerProg(base + '_d' + d) !== 'true') todas = false; }
@@ -1159,6 +1303,32 @@
     }
         // ==================== FILA DE ESPECIFICACIONES ====================
     // Reemplaza los chips sueltos por una tabla compacta de 4 columnas.
+    // ==================== v22 · TEMPO FÁCIL DE ENTENDER ====================
+    // Orden del coach: bajada (excéntrica) · pausa abajo · subida (concéntrica) · pausa arriba. «X» = explosivo.
+    function tempoPartes(r) {
+      const v = x => { const t = String(x === undefined || x === null ? '' : x).trim().toUpperCase(); return t === 'X' ? 'X' : (parseFloat(t.replace(',', '.')) || 0); };
+      return [v(r.excentrica), v(r.pausaExcentrica), v(r.concentrica), v(r.pausaConcentrica)];
+    }
+    const tieneTempo = r => tempoPartes(r).some(x => x === 'X' || x > 0);
+    const segTempo = x => x === 'X' ? 1 : x;
+    const TEMPO_FASES = [
+      { et: 'Bajas', ic: 'arrow-down', voz: 'Baja' }, { et: 'Pausa abajo', ic: 'pause', voz: 'Pausa' },
+      { et: 'Subes', ic: 'arrow-up', voz: 'Sube' }, { et: 'Pausa arriba', ic: 'pause', voz: 'Pausa' }];
+    /** Fila de 4 etiquetas: «↓ 2 s Bajas · ⏸ 0 s Pausa abajo · ↑ 1 s Subes · ⏸ 0 s Pausa arriba». */
+    function chipsTempo(r) {
+      if (!tieneTempo(r)) return '';
+      const t = tempoPartes(r);
+      const total = t.reduce((a, x) => a + segTempo(x), 0);
+      return `<div class="mb-3">
+        <p class="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">Tempo · cada repetición dura ${Math.round(total * 10) / 10} s
+          <button aria-label="Qué es el tempo" onclick="mostrarAyudaGym('TEMPO')" class="ml-1 bg-amber-500/20 text-amber-400 rounded-full px-1.5 normal-case">?</button></p>
+        <div class="grid grid-cols-4 gap-1.5">${t.map((x, i) => `
+          <div class="rounded-lg border px-1 py-1.5 text-center ${x === 0 ? 'border-slate-800 bg-slate-950 text-slate-500' : 'border-amber-500/30 bg-amber-500/10 text-amber-200'}">
+            <div class="flex items-center justify-center gap-1 text-sm font-black">${ico(TEMPO_FASES[i].ic, 'w-3.5 h-3.5')}${x === 'X' ? 'Rápido' : x + ' s'}</div>
+            <div class="text-[11px] font-semibold leading-tight">${TEMPO_FASES[i].et}</div>
+          </div>`).join('')}</div></div>`;
+    }
+
     function filaEspecs(r, segDescanso, etiquetaSeries) {
       const tempo = `${r.excentrica || 0}-${r.pausaExcentrica || 0}-${r.concentrica || 0}-${r.pausaConcentrica || 0}`;
       const desc = (r.descanso !== undefined && r.descanso !== '') ? r.descanso : 0;
@@ -1171,9 +1341,9 @@
         <div class="grid grid-cols-4 divide-x divide-slate-800 bg-slate-950 border border-slate-800 rounded-xl mb-3 overflow-hidden">
           ${cel(etiquetaSeries || 'Series', `<span class="text-sm font-black text-white">${escHtml(String(r.serie || '-'))}</span>`)}
           ${cel('Reps', `<span class="text-sm font-black text-white">${escHtml(String(r.repeticiones || '-'))}</span>`)}
-          ${cel('Tempo', `<span class="text-xs font-mono font-black text-amber-300">${tempo}</span><button aria-label="Ver explicación" onclick="mostrarAyudaGym('TEMPO')" class="ml-1 bg-amber-500/20 text-amber-400 rounded-full px-1 text-[11px] font-black border border-amber-500/30 align-middle">?</button>`)}
+          ${cel('Tempo', tieneTempo(r) ? `<span class="text-xs font-mono font-black text-amber-300">${tempo}</span>` : '<span class="text-sm font-black text-slate-500">—</span>')}
           ${cel('Descanso', `<button onclick="iniciarCronometro(${segDescanso > 0 ? segDescanso : 60})" title="Iniciar este descanso" class="text-sm font-black text-emerald-400 underline decoration-emerald-500/40 underline-offset-2">${escHtml(String(desc))}s</button>`)}
-        </div>`;
+        </div>${chipsTempo(r)}`;
     }
 
     // ==================== REGISTRO POR SERIE ====================
@@ -1628,7 +1798,71 @@
       document.getElementById('passConfirmar').value = '';
 
       cambiarTabPerfil('datos');
+      renderPerfilExtra();
       document.getElementById('modalPerfil').classList.remove('hidden');
+    }
+
+    // ==================== v23 · AJUSTES SEGÚN EL ROL (en «Mi perfil») ====================
+    function renderPerfilExtra() {
+      const cont = document.getElementById('perfilExtra');
+      if (!cont || !estadoGlobal.user) return;
+      const u = estadoGlobal.user;
+      if (u.rol === 'COACH') {
+        const msj = u.mensajeReporte || '';
+        cont.innerHTML = `
+          <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-2">
+            <label for="perfMensajeReporte" class="flex items-center gap-1.5 text-xs font-extrabold text-emerald-400 uppercase tracking-wider">${ico('file-text', 'w-4 h-4')} Mensaje en tus reportes PDF</label>
+            <textarea id="perfMensajeReporte" maxlength="240" rows="3" oninput="document.getElementById('perfMsjCuenta').textContent = this.value.length + '/240'"
+              placeholder="Ej.: Sigue así, cada semana suma. ¡Vamos por más!" class="w-full p-3 bg-slate-900 border border-slate-800 rounded-xl text-white text-sm">${escHtml(msj)}</textarea>
+            <p class="flex justify-between text-[11px] text-slate-400"><span>Aparece al final del reporte, junto a tu foto y tu WhatsApp.</span><span id="perfMsjCuenta">${msj.length}/240</span></p>
+          </div>`;
+        return;
+      }
+      if (u.rol !== 'ALUMNO') { cont.innerHTML = ''; return; }
+      const sel = 'w-full p-3 bg-slate-900 border border-slate-800 rounded-xl text-white text-sm';
+      const nv = nivelVoz(), vel = velocidadVoz();
+      cont.innerHTML = `
+        <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-3">
+          <p class="flex items-center gap-1.5 text-xs font-extrabold text-emerald-400 uppercase tracking-wider">${ico('volume-2', 'w-4 h-4')} Voz del modo guiado</p>
+          <div><label for="perfVozNivel" class="block text-xs text-slate-400 mb-1">Cuándo habla</label>
+            <select id="perfVozNivel" onchange="fijarNivelVoz(this.value)" class="${sel}">
+              <option value="completa" ${nv === 'completa' ? 'selected' : ''}>Todo el entrenamiento</option>
+              <option value="descanso" ${nv === 'descanso' ? 'selected' : ''}>Solo en el descanso</option>
+              <option value="apagada" ${nv === 'apagada' ? 'selected' : ''}>Sin voz</option>
+            </select></div>
+          <div><label for="perfVozId" class="block text-xs text-slate-400 mb-1">Voz</label>
+            <select id="perfVozId" onchange="fijarVozElegida(this.value); probarVoz()" class="${sel}"><option value="">Automática (recomendada)</option></select></div>
+          <div><label for="perfVozVel" class="block text-xs text-slate-400 mb-1">Velocidad</label>
+            <select id="perfVozVel" onchange="fijarVelocidadVoz(this.value); probarVoz()" class="${sel}">
+              <option value="pausada" ${vel === 'pausada' ? 'selected' : ''}>Pausada</option>
+              <option value="normal" ${vel === 'normal' ? 'selected' : ''}>Normal</option>
+              <option value="rapida" ${vel === 'rapida' ? 'selected' : ''}>Rápida</option>
+            </select></div>
+          <button type="button" onclick="probarVoz()" class="w-full bg-slate-800 hover:bg-slate-700 border border-slate-700 text-emerald-300 font-bold py-2.5 rounded-xl text-xs transition">${ico('play', 'w-4 h-4')} Probar voz</button>
+          <p id="perfVozNota" class="text-[11px] text-slate-400 leading-relaxed"></p>
+        </div>`;
+      llenarVocesPerfil();
+    }
+    async function llenarVocesPerfil() {
+      const s = document.getElementById('perfVozId'), nota = document.getElementById('perfVozNota');
+      if (!s) return;
+      const voces = await opcionesVoz();
+      const elegida = vozLS.leer(VOZ_CLAVE_ELEGIDA) || '';
+      s.innerHTML = '<option value="">Automática (recomendada)</option>' + voces.map(v =>
+        `<option value="${escHtml(v.id)}" ${v.id === elegida ? 'selected' : ''}>${escHtml(v.nombre)}${v.sugerida ? ' ★' : ''} — ${escHtml(v.detalle)}</option>`).join('');
+      if (nota) {
+        nota.innerHTML = !voces.length && !vozDisponible()
+          ? 'Tu teléfono no tiene una voz en español instalada. Instálala en Ajustes › Accesibilidad › Salida de texto a voz.'
+          : window.VozNativa
+            ? 'Prueba varias y quédate con la que suene más natural. Las de «mejor calidad» necesitan internet. ¿Suenan robóticas? En Ajustes › Accesibilidad › Salida de texto a voz elige «Servicios de voz de Google» y descarga Español.'
+            : 'Prueba varias y quédate con la que suene más natural (★ = la recomendada). En Microsoft Edge hay voces «Natural» muy realistas.';
+      }
+    }
+    function probarVoz() {
+      const n = String((estadoGlobal.user && estadoGlobal.user.nombre) || '').trim().split(/\s+/)[0] || '';
+      detenerVoz();
+      const ok = hablar(`¡Hola${n ? ', ' + nombreVoz(n) : ''}! Así te acompaño en el modo guiado. Serie 1 de 4: ${kgVoz('42.5')}, 10 repeticiones. ¡Vamos!`, { forzar: true });
+      if (!ok) mostrarToast('No hay una voz en español disponible en este equipo.');
     }
 
     function cerrarModalPerfil() {
@@ -1685,6 +1919,8 @@
         nuevoUsuario,
         fotoBase64
       };
+      const campoMsj = document.getElementById('perfMensajeReporte');   // v23: solo el coach
+      if (campoMsj && estadoGlobal.user.rol === 'COACH') payload.mensajeReporte = campoMsj.value.trim();
 
       GS()
         .withSuccessHandler(res => {
@@ -1695,6 +1931,7 @@
           estadoGlobal.user.nombre = res.userActualizado.nombre;
           estadoGlobal.user.usuario = res.userActualizado.usuario;
           estadoGlobal.user.folderId = res.userActualizado.folderId;
+          if (res.userActualizado.mensajeReporte !== undefined) estadoGlobal.user.mensajeReporte = res.userActualizado.mensajeReporte;
           if (res.userActualizado.urlFotoPerfil) {
             estadoGlobal.user.urlFotoPerfil = res.userActualizado.urlFotoPerfil;
           }
@@ -1968,13 +2205,15 @@ function calcularComposicionAutomatica() {
     const DICCIONARIO_GYM = {
       'TEMPO': {
         tituloHTML: '<div class="flex items-center gap-3"><span class="text-2xl text-emerald-400 bg-emerald-500/10 p-2 rounded-xl border border-emerald-500/20">' + ico('timer', 'w-7 h-7') + '</span><div><span class="block text-[11px] text-emerald-400 font-bold tracking-widest uppercase">Metodología Clave</span><h3 class="text-base sm:text-lg font-black text-white">Guía de TEMPO (4 dígitos: ej. 3-1-1-0)</h3></div></div>',
-        descHTML: '<p class="text-xs text-slate-300 mb-4">Controla los segundos exactos de cada fase de la repetición para maximizar la hipertrofia y prevenir lesiones. Los dígitos van en pareja: <b class="text-emerald-300">bajada</b> y <b class="text-amber-300">subida</b>.</p>' +
-          '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' +
-          '<div class="bg-emerald-500/5 p-3 sm:p-4 rounded-xl border border-emerald-500/30"><span class="block text-xs font-black text-emerald-300 mb-1.5 tracking-wider">1º EXCÉNTRICA</span><span class="text-xs text-slate-300">Descenso o bajada negativa, controlada, resistiendo la carga.</span></div>' +
-          '<div class="bg-emerald-500/5 p-3 sm:p-4 rounded-xl border border-emerald-500/30"><span class="block text-xs font-black text-emerald-300 mb-1.5 tracking-wider">2º PAUSA EXCÉNTRICA</span><span class="text-xs text-slate-300">Isometría en el punto de estiramiento. Elimina el rebote elástico.</span></div>' +
-          '<div class="bg-amber-500/5 p-3 sm:p-4 rounded-xl border border-amber-500/30"><span class="block text-xs font-black text-amber-300 mb-1.5 tracking-wider">3º CONCÉNTRICA</span><span class="text-xs text-slate-300">Fase de empuje o subida. Máxima aceleración voluntaria.</span></div>' +
-          '<div class="bg-amber-500/5 p-3 sm:p-4 rounded-xl border border-amber-500/30"><span class="block text-xs font-black text-amber-300 mb-1.5 tracking-wider">4º PAUSA CONCÉNTRICA</span><span class="text-xs text-slate-300">Contracción de pico o reajuste antes de la siguiente repetición.</span></div>' +
-          '</div>'
+        descHTML: '<p class="text-sm text-slate-200 mb-2">El tempo dice <b>cuántos segundos dura cada parte de una repetición</b>. Son 4 números, siempre en este orden:</p>' +
+          '<p class="text-xs text-slate-400 mb-3">Ejemplo <b class="text-amber-300 font-mono">2-0-1-0</b> en sentadilla: bajas en 2 segundos, no te detienes abajo, subes en 1 segundo y no te detienes arriba. Cada repetición dura 3 segundos.</p>' +
+          '<div class="grid grid-cols-2 gap-2">' +
+          '<div class="bg-sky-500/5 p-3 rounded-xl border border-sky-500/30"><span class="block text-xs font-black text-sky-300 mb-1 tracking-wider">1 · BAJAS</span><span class="text-xs text-slate-300">La bajada, despacio y controlada (excéntrica).</span></div>' +
+          '<div class="bg-slate-500/5 p-3 rounded-xl border border-slate-500/30"><span class="block text-xs font-black text-slate-300 mb-1 tracking-wider">2 · PAUSA ABAJO</span><span class="text-xs text-slate-300">Segundos quieto abajo, sin rebotar.</span></div>' +
+          '<div class="bg-emerald-500/5 p-3 rounded-xl border border-emerald-500/30"><span class="block text-xs font-black text-emerald-300 mb-1 tracking-wider">3 · SUBES</span><span class="text-xs text-slate-300">La subida, con fuerza (concéntrica).</span></div>' +
+          '<div class="bg-slate-500/5 p-3 rounded-xl border border-slate-500/30"><span class="block text-xs font-black text-slate-300 mb-1 tracking-wider">4 · PAUSA ARRIBA</span><span class="text-xs text-slate-300">Segundos quieto arriba antes de volver a bajar.</span></div>' +
+          '</div>' +
+          '<p class="text-xs text-slate-400 mt-3">«X» significa lo más rápido que puedas con buena técnica. En el modo guiado toca <b class="text-amber-300">Guía de tempo</b> y sigue el círculo: te marca cada parte con su cuenta.</p>'
       },
       'BISERIE': { 
         tituloHTML: '<h3 class="text-lg font-black text-emerald-400">' + ico('zap', 'w-5 h-5') + ' Bi-Serie (Súper Serie)</h3>', 
@@ -2061,6 +2300,7 @@ function calcularComposicionAutomatica() {
     function enviarSenalActividad() {
       if (!estadoGlobal.user || estadoGlobal.user.rol !== 'ALUMNO' || document.hidden) return;
       ultimaSenal = Date.now();
+      senalDesconectada = false;
       const r = resumenHoy();
       try {
         GS().withSuccessHandler(() => {}).withFailureHandler(() => {})
@@ -2076,9 +2316,21 @@ function calcularComposicionAutomatica() {
       clearInterval(senalIntervalo); clearTimeout(senalPendiente);
       senalIntervalo = null; senalPendiente = null;
     }
-    document.addEventListener('visibilitychange', () => {
-      if (!document.hidden && senalIntervalo && Date.now() - ultimaSenal > 60000) enviarSenalActividad();
-    });
+    // v23: al minimizar o cerrar la app el alumno deja de figurar «en línea» en segundos (no a los 5 min).
+    // Lo marcado hoy se conserva: si solo apagó la pantalla en el descanso, sigue en «Entrenando ahora».
+    let senalDesconectada = false;
+    function avisarDesconexion() {
+      if (!senalIntervalo || senalDesconectada || !estadoGlobal.user || estadoGlobal.user.rol !== 'ALUMNO') return;
+      senalDesconectada = true;
+      try { GS().withSuccessHandler(() => {}).withFailureHandler(() => {}).desconectarActividad({ cerrar: false }); } catch (e) {}
+    }
+    function reanudarSenal() {
+      if (senalIntervalo && !document.hidden && (senalDesconectada || Date.now() - ultimaSenal > 60000)) enviarSenalActividad();
+    }
+    window.avisarDesconexionApp = avisarDesconexion;   // nativo.js: la app de Android pasó a segundo plano
+    window.reanudarSenalApp = reanudarSenal;
+    document.addEventListener('visibilitychange', () => { if (document.hidden) avisarDesconexion(); else reanudarSenal(); });
+    window.addEventListener('pagehide', () => avisarDesconexion());
 
     // ==================== RÉCORDS (v12 «Kinetic Obsidian»): pantalla compartida por alumno y coach ====================
     let recordsData = null, recordsContenedor = '', recordsEjSel = -1, recordsGrupo = 'M', recordsEdicion = null;
@@ -2119,7 +2371,7 @@ function calcularComposicionAutomatica() {
       if (recordsEjSel >= (res.ranking || []).length) recordsEjSel = -1;
       if (res.esCoach) {
         recordsEdicion = (res.ejercicios || []).map(e => ({ idEjercicio: e.idEjercicio, nombre: e.nombre }));
-        clubesEdicion = (res.clubes || []).map(c => ({ idEjercicio: c.idEjercicio, nombre: c.ejercicio, kg: c.kg }));
+        clubesEdicion = typeof clubesParaEdicion === 'function' ? clubesParaEdicion(res.clubes) : [];
       }
     }
     // v18.1 · El muro se trae en segundo plano unos segundos después de abrir la app,
@@ -2332,6 +2584,18 @@ function calcularComposicionAutomatica() {
         </div>`;
     }
 
+    /** v22: «100 kg» si la meta es igual para todos; si no, «H 100 kg · M 50 kg» (o solo la que aplica). */
+    function textoMetaClub(c) {
+      const h = c.kgH === undefined ? c.kg : c.kgH, m = c.kgM === undefined ? c.kg : c.kgM;
+      if (h && m && h === m) return numRec(h) + ' kg';
+      return [h ? 'Hombres ' + numRec(h) + ' kg' : '', m ? 'Mujeres ' + numRec(m) + ' kg' : ''].filter(Boolean).join(' · ');
+    }
+    function htmlMetaClub(c) {
+      const h = c.kgH === undefined ? c.kg : c.kgH, m = c.kgM === undefined ? c.kg : c.kgM;
+      if (h && m && h === m) return numRec(h) + ' KG';
+      const fila = (et, v) => v ? `<span class="block"><span class="text-[11px] t-mu font-bold">${et}</span> ${numRec(v)} KG</span>` : '';
+      return fila('HOMBRES', h) + fila('MUJERES', m);
+    }
     function bloqueClubes(d) {
       const clubes = d.clubes || [];
       if (!clubes.length) return d.esCoach ? '' : '';
@@ -2344,7 +2608,7 @@ function calcularComposicionAutomatica() {
         const yoDentro = m.some(p => p.yo);
         return `<div class="ko-card !p-3 flex flex-col justify-between" style="${yoDentro ? 'box-shadow:inset 0 0 0 1px rgba(16,185,129,.5)' : ''}">
           <div><div class="flex items-center justify-between mb-1 gap-1"><span class="ko-pill ${colores[i % 3]} !px-1.5 !py-0.5 !text-[11px] truncate">${escHtml(c.ejercicio.split(' ')[0])}</span>${icoRec(ico[i % 3], 't-mu !text-[16px]')}</div>
-          <p class="kf text-[18px] font-bold">${numRec(c.kg)} KG</p>
+          <p class="kf text-[18px] font-bold leading-tight">${htmlMetaClub(c)}</p>
           <p class="text-xs leading-tight t-mu">${escHtml(c.ejercicio)}</p></div>
           ${pila}
           <p class="text-[11px] t-dim mt-1.5">${m.length} ${m.length === 1 ? 'miembro' : 'miembros'}${yoDentro ? ' · <span class="t-lima font-bold">incluido tú</span>' : ''}</p>
@@ -2701,10 +2965,11 @@ function calcularComposicionAutomatica() {
               descanso: ultimo ? descGrupo : 0, grupo: { sub: b.subtipo, pos: pos + 1, de: its.length } });
           });
         } else if (b.tipo === 'DROPSET' || b.tipo === 'ASCENDING' || b.tipo === 'PIRAMIDE') {
-          const it = b.item, fases = fasesEspeciales(it.data, b.tipo);
-          fases.forEach((rep, d) => pasos.push({ bi, it, tipo: 'fase', especial: b.tipo, n: d + 1, total: fases.length, reps: rep,
-            kPeso: kp(it.idx, 'carga_d' + (d + 1)), kOk: kp(it.idx, 'ok_d' + (d + 1)), kMain: kp(it.idx, 'ok'),
-            descanso: d === fases.length - 1 ? (desc(it.data) || 90) : 0 }));
+          const it = b.item, fases = fasesEspeciales(it.data, b.tipo), P = fases.length, S = cuantasSeries(it.data);
+          for (let n = 1; n <= S; n++) fases.forEach((rep, d) => pasos.push({ bi, it, tipo: 'fase', especial: b.tipo, partes: fases,
+            serie: n, series: S, n: d + 1, total: P, reps: rep,
+            kPeso: kp(it.idx, 'carga_d' + indiceParte(n, d + 1, P)), kOk: kp(it.idx, 'ok_d' + indiceParte(n, d + 1, P)), kMain: kp(it.idx, 'ok'),
+            descanso: d === P - 1 ? (desc(it.data) || 90) : 0 }));
         } else {
           const it = b.item, t = cuantasSeries(it.data);
           for (let n = 1; n <= t; n++) pasos.push({ bi, it, tipo: 'serie', n, total: t, reps: it.data.repeticiones,
@@ -2749,6 +3014,7 @@ function calcularComposicionAutomatica() {
     function cerrarModoGuiado() {
       if (!guiado) return;
       clearInterval(guiado.reloj);
+      detenerGuiaTempo();
       detenerVoz();
       try { if (guiado.wake) guiado.wake.release(); } catch (e) {}
       guiado = null;
@@ -2784,6 +3050,7 @@ function calcularComposicionAutomatica() {
     }
     function irPasoGuiado(j) {
       if (!guiado) return;
+      detenerGuiaTempo();
       if (j < 0 || j >= guiado.pasos.length) { guiado.vista = 'fin'; detenerCronometro(); }
       else { guiado.i = j; guiado.vista = 'serie'; }
       renderGuiado();
@@ -2792,15 +3059,69 @@ function calcularComposicionAutomatica() {
       const prefijo = guiado.vozPrefijo; guiado.vozPrefijo = '';
       if (guiado.vozTrasDescanso) {
         guiado.vozTrasDescanso = false;
-        if (vozPermite('completa')) hablar('¡A trabajar! ' + textoPasoVoz(j));
-        else hablar('¡A trabajar!', { tipo: 'descanso' });
+        const animo = variante(['¡A trabajar!', '¡Vamos!', '¡Tú puedes!', '¡Con todo!', '¡Arriba, vamos!']);
+        if (vozPermite('completa')) hablar(animo + ' ' + textoPasoVoz(j));
+        else hablar(animo, { tipo: 'descanso' });
       } else hablar((prefijo ? prefijo + ' ' : '') + textoPasoVoz(j));
     }
 
     // ==================== v21 · VOZ DEL MODO GUIADO ====================
     /** Peso que se propone en la serie (mismo orden que la pantalla): lo anotado, la serie anterior o la semana pasada. */
+    // ---- v22 · Guía de tempo en vivo (modo guiado): un círculo marca cada fase con su cuenta ----
+    function bloqueTempoGuiado(r, p) {
+      const t = tempoPartes(r), on = !!(guiado && guiado.tempo);
+      const chips = t.map((x, i) => x === 0 ? '' : `<span class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs font-bold">${ico(TEMPO_FASES[i].ic, 'w-3.5 h-3.5')}${TEMPO_FASES[i].et} ${x === 'X' ? 'rápido' : x + ' s'}</span>`).join('');
+      return `<div class="mt-2">
+        <div class="flex flex-wrap items-center gap-1.5">${chips}
+          <button type="button" onclick="alternarGuiaTempo()" aria-pressed="${on}" class="ml-auto inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-lg border text-xs font-extrabold ${on ? 'bg-amber-400 text-slate-950 border-amber-400' : 'bg-slate-900 text-amber-300 border-amber-500/40'}">${ico(on ? 'pause' : 'play', 'w-3.5 h-3.5')} ${on ? 'Detener guía' : 'Guía de tempo'}</button>
+        </div>
+        ${on ? `<div class="mt-2 flex items-center gap-4 bg-slate-900 border border-slate-700 rounded-2xl p-3" role="timer" aria-live="off">
+          <div id="tempoAro" class="w-24 h-24 shrink-0 rounded-full border-[6px] border-amber-400 flex flex-col items-center justify-center transition-colors">
+            <span id="tempoIco">${ico('arrow-down', 'w-5 h-5')}</span><span id="tempoFase" class="text-sm font-black leading-none mt-0.5">Baja</span><span id="tempoCnt" class="text-2xl font-black leading-none">${segTempo(t[0])}</span>
+          </div>
+          <div class="text-sm text-slate-300 leading-snug">Sigue el círculo en cada repetición.<br><b id="tempoRep" class="text-white">Repetición 1</b>${repsNum(p.reps) ? ` <span class="text-slate-400">de ${repsNum(p.reps)}</span>` : ''}</div>
+        </div>` : ''}
+      </div>`;
+    }
+    function alternarGuiaTempo() {
+      if (!guiado) return;
+      if (guiado.tempo) detenerGuiaTempo();
+      else {
+        const r = guiado.pasos[guiado.i].it.data;
+        const fases = tempoPartes(r).map((x, i) => ({ seg: segTempo(x), i })).filter(f => f.seg > 0);
+        if (!fases.length) return;
+        guiado.tempo = { fases, inicio: Date.now(), reloj: setInterval(pintarGuiaTempo, 100) };
+      }
+      renderGuiado();
+      pintarGuiaTempo();
+    }
+    function detenerGuiaTempo() {
+      if (guiado && guiado.tempo) { clearInterval(guiado.tempo.reloj); guiado.tempo = null; }
+    }
+    function pintarGuiaTempo() {
+      const g = guiado && guiado.tempo; if (!g) return;
+      const aro = document.getElementById('tempoAro'); if (!aro) return;
+      const ciclo = g.fases.reduce((a, f) => a + f.seg, 0) * 1000, e = Date.now() - g.inicio;
+      let t = e % ciclo, k = 0;
+      while (k < g.fases.length - 1 && t >= g.fases[k].seg * 1000) { t -= g.fases[k].seg * 1000; k++; }
+      const f = g.fases[k], fase = TEMPO_FASES[f.i];
+      const col = { 0: 'border-sky-400', 2: 'border-emerald-400' }[f.i] || 'border-slate-500';
+      aro.className = aro.className.replace(/border-(amber|sky|emerald|slate)-\d00/g, '') + ' ' + col;
+      document.getElementById('tempoFase').textContent = fase.voz;
+      document.getElementById('tempoCnt').textContent = Math.max(1, Math.ceil(f.seg - t / 1000));
+      document.getElementById('tempoIco').innerHTML = ico(fase.ic, 'w-5 h-5');
+      document.getElementById('tempoRep').textContent = 'Repetición ' + (Math.floor(e / ciclo) + 1);
+    }
+
+    /** v22: peso sugerido de una parte de serie especial en el modo guiado (número o 0). */
+    function sugeridoPasoFase(p) {
+      const kpIdx = campo => p.kMain.replace(/::ok$/, '::' + campo);
+      const l = lectoresParte(kpIdx, guiado.diaNorm);
+      return sugeridoParte(p.especial, p.partes, p.serie, p.n, l.leer, l.pasada);
+    }
     function pesoSugeridoGuiado(p) {
       const kgActual = leerProg(p.kPeso) || '';
+      if (p.tipo === 'fase') return kgActual || (sugeridoPasoFase(p) ? String(sugeridoPasoFase(p)) : '');
       const anterior = guiado.pasos.filter(x => x.it === p.it && x.n < p.n).map(x => leerProg(x.kPeso)).filter(Boolean).pop() || '';
       const pasada = valorSemanaPasada(guiado.diaNorm, txtClave(p.kPeso)) || '';
       return kgActual || anterior || pasada;
@@ -2815,11 +3136,12 @@ function calcularComposicionAutomatica() {
         partes.push((p.grupo.sub === 'TRISERIE' ? 'Triserie: ' : 'Superserie: ') + (nombres.length ? nombres.join(', ') + ' y ' : '') + ult + '.');
         nombreDicho = p.grupo.pos === 1;
       }
-      const especial = p.tipo === 'fase' && p.n === 1 ? ({ DROPSET: 'drop set', ASCENDING: 'ascendente', PIRAMIDE: 'pirámide' })[p.especial] : '';
+      const especial = p.tipo === 'fase' && p.n === 1 && p.serie === 1 ? ({ DROPSET: 'drop set', ASCENDING: 'ascendente', PIRAMIDE: 'pirámide' })[p.especial] : '';
       if (!nombreDicho && (p.it !== g.vozUltimoIt || p.grupo)) partes.push(nombreVoz(p.it.data.ejercicio) + (especial ? ', ' + especial : '') + '.');
-      const ind = p.tipo === 'fase' && p.n > 1 ? indicacionPeso(p) : null;
-      const datos = [ind ? ind.texto.toLowerCase() : '', kgVoz(pesoSugeridoGuiado(p)), repsVoz(p.reps)].filter(Boolean);
-      partes.push(`${p.tipo === 'fase' ? 'Fase' : 'Serie'} ${p.n} de ${p.total}` + (datos.length ? ': ' + datos.join(', ') : '') + '.');
+      const ind = p.tipo === 'fase' && p.n > 1 ? etiquetaParte(p.especial, p.partes, p.n) : null;
+      const datos = [ind ? ind.texto.toLowerCase().replace(' %', ' por ciento') : '', kgVoz(pesoSugeridoGuiado(p)), repsVoz(p.reps)].filter(Boolean);
+      const cab = p.tipo === 'fase' ? (p.series > 1 ? `Serie ${p.serie} de ${p.series}, parte ${p.n} de ${p.total}` : `Parte ${p.n} de ${p.total}`) : `Serie ${p.n} de ${p.total}`;
+      partes.push(cab + (datos.length ? ': ' + datos.join(', ') : '') + '.');
       g.vozUltimoIt = p.it; g.vozUltimoBi = p.bi;
       return partes.join(' ');
     }
@@ -2873,6 +3195,7 @@ function calcularComposicionAutomatica() {
       inp.value = String(Math.max(0, Math.round((v + delta) * 10) / 10));
     }
     function completarPasoGuiado() {
+      detenerGuiaTempo();
       if (!guiado || guiado.vista !== 'serie') return;
       const p = guiado.pasos[guiado.i];
       const inp = document.getElementById('guiadoKg');
@@ -2893,7 +3216,7 @@ function calcularComposicionAutomatica() {
         if (typeof subirProgresoAuto === 'function') setTimeout(subirProgresoAuto, 300);
         renderGuiado();
         const hechas = guiado.pasos.filter(pasoHecho).length;   // v21 · momento 9
-        hablar((record ? record + ' ' : '') + `Entrenamiento completo: ${plural(hechas, 'serie', 'series')} en ${plural(minutos, 'minuto', 'minutos')}. ¡Buen trabajo!`);
+        hablar((record ? record + ' ' : '') + `Entrenamiento completo: ${plural(hechas, 'serie', 'series')} en ${plural(minutos, 'minuto', 'minutos')}. ${variante(['¡Buen trabajo!', '¡Excelente sesión!', '¡Lo lograste, bien hecho!', '¡Gran trabajo hoy!'])}`);
         return;
       }
       if (p.descanso > 0) {
@@ -2902,7 +3225,7 @@ function calcularComposicionAutomatica() {
         iniciarCronometro(p.descanso);
         renderGuiado();
         // v21 · momentos 8 y 4
-        const desc = `Descansa ${plural(p.descanso, 'segundo', 'segundos')}.`;
+        const desc = `Descansa ${tiempoVoz(p.descanso)}.`;   // v23: «un minuto y medio» en vez de «90 segundos»
         if (record) hablar(record + ' ' + desc); else hablar(desc, { tipo: 'descanso' });
       } else { guiado.vozPrefijo = record; irPasoGuiado(sig); }
     }
@@ -2919,19 +3242,19 @@ function calcularComposicionAutomatica() {
     /** v19 · Qué hacer con el peso en esta fase (misma lógica que la vista normal de la rutina). */
     function indicacionPeso(p) {
       if (p.tipo !== 'fase') return null;
-      if (p.n === 1) return { texto: 'Peso inicial', sub: 'Empieza con el peso de la primera fase', icono: 'dumbbell', clase: 'bg-slate-800 text-slate-200 border-slate-700' };
-      const baja = { texto: 'Baja el peso', sub: 'Sigue sin descansar', icono: 'trending-down', clase: 'bg-rose-500/15 text-rose-300 border-rose-500/40' };
-      const sube = { texto: 'Sube el peso', sub: 'Sigue sin descansar', icono: 'trending-up', clase: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40' };
-      if (p.especial === 'DROPSET') return baja;
-      if (p.especial === 'ASCENDING') return sube;
-      if (p.especial === 'PIRAMIDE') return p.n <= 3 ? sube : baja;   // fases 2-3 suben, 4-5 bajan
-      return null;
+      const partes = p.partes || fasesEspeciales({}, p.especial);
+      const et = etiquetaParte(p.especial, partes, p.n);
+      let sug = 0; try { if (p.partes && p.kMain && guiado) sug = sugeridoPasoFase(p); } catch (e) {}
+      const kg = sug ? 'Sugerido: ' + kgTxt(String(sug)) : '';
+      const sub = p.n === 1 ? (kg ? kg + ' · el resto se calcula desde aquí' : 'Anota el peso con el que empiezas')
+        : [kg, 'sigue sin descansar'].filter(Boolean).join(' · ');
+      return { texto: et.texto, sub, icono: et.icono, clase: et.clase };
     }
     function detallePaso(p) {
       const r = p.it.data;
       const tempo = `${r.excentrica || 0}-${r.pausaExcentrica || 0}-${r.concentrica || 0}-${r.pausaConcentrica || 0}`;
       const etiqueta = p.grupo ? (p.grupo.sub === 'TRISERIE' ? 'Tri-serie' : 'Súper serie') + ` · ${p.grupo.pos} de ${p.grupo.de}`
-        : p.especial ? ({ DROPSET: 'Drop set', ASCENDING: 'Ascendente', PIRAMIDE: 'Pirámide' })[p.especial] + ` · fase ${p.n} de ${p.total}` : '';
+        : p.especial ? ({ DROPSET: 'Drop set', ASCENDING: 'Ascendente', PIRAMIDE: 'Pirámide' })[p.especial] + ` · parte ${p.n} de ${p.total}` : '';
       return { r, tempo, etiqueta };
     }
     function vistaPrevia(j, texto) {
@@ -2999,13 +3322,14 @@ function calcularComposicionAutomatica() {
       const chips = mismos.map(([x, j]) => {
         const hecho = pasoHecho(x), actual = j === g.i, kg = leerProg(x.kPeso);
         const est = hecho ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40' : actual ? 'bg-amber-400 text-slate-950 border-amber-400' : 'bg-slate-900 text-slate-400 border-slate-800';
-        return `<button type="button" onclick="irPasoGuiado(${j})" aria-label="${x.tipo === 'fase' ? 'Fase' : 'Serie'} ${x.n}${hecho ? ', hecha' : ''}" ${actual ? 'aria-current="step"' : ''}
-          class="flex-1 min-w-[52px] min-h-[48px] rounded-xl border text-xs font-extrabold leading-tight ${est}">${x.tipo === 'fase' ? 'F' : 'S'}${x.n}<br><span class="font-semibold">${hecho ? (kg ? escHtml(kg) + ' kg ✓' : '✓') : actual ? 'ahora' : '—'}</span></button>`;
+        const nom = x.tipo === 'fase' ? (x.series > 1 ? `S${x.serie}·P${x.n}` : `P${x.n}`) : `S${x.n}`;
+        return `<button type="button" onclick="irPasoGuiado(${j})" aria-label="${x.tipo === 'fase' ? (x.series > 1 ? 'Serie ' + x.serie + ', parte' : 'Parte') : 'Serie'} ${x.n}${hecho ? ', hecha' : ''}" ${actual ? 'aria-current="step"' : ''}
+          class="flex-1 min-w-[52px] min-h-[48px] rounded-xl border text-xs font-extrabold leading-tight ${est}">${nom}<br><span class="font-semibold">${hecho ? (kg ? escHtml(kg) + ' kg ✓' : '✓') : actual ? 'ahora' : '—'}</span></button>`;
       }).join('');
       const kgActual = leerProg(p.kPeso) || '';
       const anterior = mismos.map(([x]) => x).filter(x => x.n < p.n).map(x => leerProg(x.kPeso)).filter(Boolean).pop() || '';
       const pasada = valorSemanaPasada(g.diaNorm, txtClave(p.kPeso)) || '';
-      const sugerido = kgActual || anterior || pasada;
+      const sugerido = p.tipo === 'fase' ? pesoSugeridoGuiado(p) : (kgActual || anterior || pasada);
       const sig = siguientePendiente(g.i);
       const indSig = sig >= 0 && guiado.pasos[sig].it === p.it ? indicacionPeso(guiado.pasos[sig]) : null;
       const textoBoton = p.descanso > 0 && sig >= 0 ? `Serie hecha · descansar ${p.descanso} s`
@@ -3021,7 +3345,8 @@ function calcularComposicionAutomatica() {
             <h2 class="text-2xl font-black text-white leading-tight">${escHtml(r.ejercicio)}</h2>
             ${(() => { const ind = indicacionPeso(p); return ind ? `<div class="mt-2 flex items-center gap-3 border rounded-2xl px-3 py-2.5 ${ind.clase}" role="note">
               ${ico(ind.icono, 'w-7 h-7 shrink-0')}<div><p class="text-base font-black leading-tight">${ind.texto}</p><p class="text-xs opacity-80">${ind.sub}</p></div></div>` : ''; })()}
-            <p class="text-sm text-slate-400 mt-0.5">${p.tipo === 'fase' ? 'Fase' : 'Serie'} ${p.n} de ${p.total} · <b class="text-white">${escHtml(String(p.reps || '-'))} reps</b> · tempo <span class="font-mono text-amber-300">${tempo}</span>${p.descanso ? ' · descanso ' + p.descanso + ' s' : ''}</p>
+            <p class="text-sm text-slate-400 mt-0.5">${p.tipo === 'fase' ? (p.series > 1 ? `Serie ${p.serie} de ${p.series} · ` : '') + `Parte ${p.n} de ${p.total}` : `Serie ${p.n} de ${p.total}`} · <b class="text-white">${escHtml(String(p.reps || '-'))} reps</b>${p.descanso ? ' · descanso ' + p.descanso + ' s' : ''}</p>
+            ${tieneTempo(r) ? bloqueTempoGuiado(r, p) : ''}
           </div>
           <div class="flex gap-2 overflow-x-auto no-scrollbar">${chips}</div>
           <div class="bg-slate-900 border border-slate-700 rounded-2xl p-3">

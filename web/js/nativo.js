@@ -97,9 +97,28 @@
         try { if ((await TTS.isLanguageSupported({ lang: l })).supported) { idioma = l; break; } } catch (e) {}
       }
       if (!idioma) return;
+      // v23: voces en español del teléfono. El índice que pide el plugin es la posición en SU lista completa
+      // (ordenada por nombre), así que se guarda el nombre (voiceURI) y se busca el índice cada vez.
+      let lista = [];
+      const cargarLista = async () => { try { lista = (await TTS.getSupportedVoices()).voices || []; } catch (e) { lista = []; } return lista; };
+      await cargarLista();
+      const indiceDe = id => { if (!id) return -1; const i = lista.findIndex(v => v.voiceURI === id); return i; };
+      let indice = indiceDe(localStorage.getItem('pc_voz_id') || '');
+      const pais = l => ({ US: 'EE. UU.', MX: 'México', ES: 'España', PE: 'Perú', CO: 'Colombia', AR: 'Argentina', CL: 'Chile', '419': 'Latinoamérica' })[String(l).split('-')[1]] || l;
       window.VozNativa = {
-        hablar: texto => TTS.speak({ text: texto, lang: idioma, rate: 1.0, pitch: 1.0, volume: 1.0, queueStrategy: 0 }).catch(() => {}),
-        detener: () => TTS.stop().catch(() => {})
+        hablar: (texto, tasa) => TTS.speak({ text: texto, lang: idioma, rate: tasa || 0.95, pitch: 1.0, volume: 1.0, queueStrategy: 0,
+          voice: indice >= 0 ? indice : undefined }).catch(() => {}),
+        detener: () => TTS.stop().catch(() => {}),
+        elegir: id => { indice = indiceDe(id); },
+        voces: async () => {
+          await cargarLista();
+          let n = 0;
+          return lista.filter(v => /^es(-|$)/i.test(v.lang || '')).map(v => {
+            n++;
+            const red = v.localService === false;
+            return { id: v.voiceURI, nombre: 'Voz ' + n + ' · ' + pais(v.lang), detalle: red ? 'Mejor calidad · necesita internet' : 'Funciona sin internet', sugerida: false };
+          });
+        }
       };
       // Si el saludo del día estaba esperando a que hubiera voz, se intenta ahora
       try { if (typeof saludoDiario === 'function' && estadoGlobal.user) saludoDiario(estadoGlobal.user); } catch (e) {}
@@ -176,6 +195,9 @@
   // --- Botón «Atrás» de Android: cierra la ventana abierta; si no hay ninguna, minimiza la app ---
   const CIERRES = { modalEjercicio: 'cerrarModalEjercicio', hojaDuplicar: 'cerrarDuplicar', modalGuiado: 'cerrarModoGuiado' };
   if (P.App && P.App.addListener) {
+    // v23: al pasar a segundo plano avisa al servidor (deja de figurar «en línea»); al volver, se reconecta
+    P.App.addListener('pause', () => { if (typeof window.avisarDesconexionApp === 'function') window.avisarDesconexionApp(); });
+    P.App.addListener('resume', () => { if (typeof window.reanudarSenalApp === 'function') setTimeout(window.reanudarSenalApp, 300); });
     P.App.addListener('backButton', () => {
       const abiertos = Array.from(document.querySelectorAll('[id^="modal"], #hojaDuplicar'))
         .filter(el => !el.classList.contains('hidden') && getComputedStyle(el).display !== 'none');
