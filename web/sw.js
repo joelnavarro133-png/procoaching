@@ -32,6 +32,7 @@ self.addEventListener('fetch', e => {
 
   if (url.origin === self.location.origin) {
     if (url.pathname.endsWith('/version.json') || url.pathname.endsWith('/sw.js')) return;
+    if (url.pathname.includes('/voz/')) return;   // v25: la voz incorporada se guarda en su propia caja (procoaching-voz-v1)
     if (url.searchParams.has('v')) { e.respondWith(primeroGuardado(e, req, CAJA_APP, 80)); return; }
     e.respondWith(primeroRed(e, req));
     return;

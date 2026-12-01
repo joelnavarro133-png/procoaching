@@ -2169,16 +2169,23 @@
     async function llenarVocesPerfil() {
       const s = document.getElementById('perfVozId'), nota = document.getElementById('perfVozNota');
       if (!s) return;
+      if (window.reintentarVozNativa && !window.VozNativa) { await window.reintentarVozNativa(); if (!document.getElementById('perfVozId')) return; }   // v25
       const voces = await opcionesVoz();
       const elegida = vozLS.leer(VOZ_CLAVE_ELEGIDA) || '';
       s.innerHTML = '<option value="">Automática (recomendada)</option>' + voces.map(v =>
         `<option value="${escHtml(v.id)}" ${v.id === elegida ? 'selected' : ''}>${escHtml(v.nombre)}${v.sugerida ? ' ★' : ''} — ${escHtml(v.detalle)}</option>`).join('');
       if (nota) {
-        nota.innerHTML = !voces.length && !vozDisponible()
-          ? 'Tu teléfono no tiene una voz en español instalada. Instálala en Ajustes › Accesibilidad › Salida de texto a voz.'
+        // v25: si el teléfono no tiene español, habla la voz grabada de PRO COACHING y se ofrece instalar la del teléfono
+        nota.innerHTML = window.VozNativaEstado === 'sin-espanol'
+          ? `<span class="block text-amber-300 font-bold mb-1">Tu teléfono no tiene una voz en español instalada.</span>
+             Mientras tanto te habla la <b class="text-white">Voz de PRO COACHING</b> (grabada). Si prefieres la de tu teléfono:
+             <button type="button" onclick="window.instalarVozNativa && window.instalarVozNativa()" class="mt-2 mb-1 w-full min-h-[44px] rounded-xl bg-emerald-500 text-slate-950 text-xs font-extrabold inline-flex items-center justify-center gap-1.5">${ico('download', 'w-4 h-4')} Instalar voz en español</button>
+             <span class="block">En Samsung: Ajustes › Administración general › Salida de texto a voz › elige el motor (Samsung o Google) › ⚙ › Instalar datos de voz › Español. Luego vuelve a abrir esta pantalla.</span>`
           : window.VozNativa
-            ? 'Prueba varias y quédate con la que suene más natural. Las de «mejor calidad» necesitan internet. ¿Suenan robóticas? En Ajustes › Accesibilidad › Salida de texto a voz elige «Servicios de voz de Google» y descarga Español.'
-            : 'Prueba varias y quédate con la que suene más natural (★ = la recomendada). En Microsoft Edge hay voces «Natural» muy realistas.';
+            ? 'Prueba varias y quédate con la que suene más natural. Las de «mejor calidad» necesitan internet. ¿Suenan robóticas? En Ajustes › Accesibilidad › Salida de texto a voz elige «Servicios de voz de Google» y descarga Español. La «Voz de PRO COACHING» funciona en cualquier teléfono.'
+            : vocesWebEs().length
+              ? 'Prueba varias y quédate con la que suene más natural (★ = la recomendada). En Microsoft Edge hay voces «Natural» muy realistas.'
+              : 'Este equipo no tiene una voz en español: te habla la <b class="text-white">Voz de PRO COACHING</b> (grabada).';
       }
     }
     function probarVoz() {
@@ -3312,6 +3319,7 @@ function calcularComposicionAutomatica() {
     async function abrirModoGuiado() {
       const p = asegurarSemanaLocal();
       if (!p || p.soloLectura) return;
+      if (window.reintentarVozNativa && !window.VozNativa) window.reintentarVozNativa();   // v25: el motor de voz pudo tardar en arrancar
       const dia = estadoGlobal.diaSeleccionado || obtenerDiaActualSemana();
       const datos = construirPasosGuiado(normalizarDia(dia));
       if (!datos.pasos.length) return avisar('No hay ejercicios para este día.', 'atencion');

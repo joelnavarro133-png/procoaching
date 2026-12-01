@@ -88,15 +88,51 @@
   };
 
   // --- v21 · Voz del teléfono para el modo guiado (plugin @capacitor-community/text-to-speech) ---
-  // Se prueba el español en este orden; si el teléfono no tiene ninguno, no se registra y quedan los pitidos.
+  // v25: el motor de voz de Android tarda en arrancar (en los Samsung, más). Antes se revisaba una sola vez al
+  // abrir y, si el motor aún no estaba listo, la voz quedaba apagada. Ahora se reintenta y se puede volver a
+  // revisar (al abrir el modo guiado o Mi perfil). Si el teléfono no tiene español, se ofrece instalarlo y,
+  // mientras tanto, habla la voz incorporada de PRO COACHING.
   const TTS = P.TextToSpeech;
   if (TTS) {
-    (async () => {
-      let idioma = null;
-      for (const l of ['es-US', 'es-MX', 'es-419', 'es-ES', 'es']) {
-        try { if ((await TTS.isLanguageSupported({ lang: l })).supported) { idioma = l; break; } } catch (e) {}
+    const IDIOMAS = ['es-US', 'es-MX', 'es-419', 'es-ES', 'es'];
+    const dormir = ms => new Promise(r => setTimeout(r, ms));
+    async function detectarEspanol() {
+      for (const l of IDIOMAS) {
+        try { if ((await TTS.isLanguageSupported({ lang: l })).supported) return l; } catch (e) {}
       }
-      if (!idioma) return;
+      try {   // algunos motores solo responden bien a la lista completa
+        const langs = ((await TTS.getSupportedLanguages()).languages || []).map(String);
+        const es = langs.find(x => /^es[-_]?(US|MX|419)/i.test(x)) || langs.find(x => /^es([-_]|$)/i.test(x));
+        if (es) return es.replace('_', '-');
+      } catch (e) {}
+      return null;
+    }
+    let buscando = null;
+    window.VozNativaEstado = 'buscando';
+    window.instalarVozNativa = () => TTS.openInstall().catch(() => {});
+    window.reintentarVozNativa = () => {
+      if (window.VozNativa || buscando) return buscando || Promise.resolve(true);
+      buscando = (async () => {
+        let idioma = null;
+        // la primera vez, hasta ~9 s (el motor puede estar arrancando); después basta una revisión rápida
+        const esperas = window.VozNativaEstado === 'buscando' ? [0, 700, 1500, 2500, 4000] : [0];
+        for (const espera of esperas) {
+          if (espera) await dormir(espera);
+          idioma = await detectarEspanol();
+          if (idioma) break;
+        }
+        buscando = null;
+        if (!idioma) { window.VozNativaEstado = 'sin-espanol'; return false; }
+        await registrarVozNativa(idioma);
+        window.VozNativaEstado = 'lista';
+        return true;
+      })();
+      return buscando;
+    };
+    window.reintentarVozNativa();
+  }
+  async function registrarVozNativa(idioma) {
+    {
       // v23: voces en español del teléfono. El índice que pide el plugin es la posición en SU lista completa
       // (ordenada por nombre), así que se guarda el nombre (voiceURI) y se busca el índice cada vez.
       let lista = [];
@@ -122,7 +158,7 @@
       };
       // Si el saludo del día estaba esperando a que hubiera voz, se intenta ahora
       try { if (typeof saludoDiario === 'function' && estadoGlobal.user) saludoDiario(estadoGlobal.user); } catch (e) {}
-    })();
+    }
   }
 
   // --- v19 · Recordatorio al ALUMNO: al tercer día sin entrenar (6 p. m.) le llega una notificación ---

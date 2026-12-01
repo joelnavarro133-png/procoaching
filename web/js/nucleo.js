@@ -806,17 +806,18 @@ function abrirModalComposicion(pesoVal, grasaPct, sexo) {
     }
     /** v23: lista de voces en español para el selector: [{ id, nombre, detalle, sugerida }]. */
     async function opcionesVoz() {
+      const pc = VozIncorporada.posible() ? [{ id: VOZ_PC_ID, nombre: 'Voz de PRO COACHING', detalle: 'grabada · funciona en cualquier teléfono', sugerida: false }] : [];   // v25
       if (window.VozNativa && window.VozNativa.voces) {
-        try { return await window.VozNativa.voces(); } catch (e) { return []; }
+        try { return pc.concat(await window.VozNativa.voces()); } catch (e) { return pc; }
       }
       const es = vocesWebEs();
       const mejor = es.slice().sort((a, b) => puntajeVoz(b) - puntajeVoz(a))[0];
-      return es.map(v => ({
+      return pc.concat(es.map(v => ({
         id: v.voiceURI || v.name,
         nombre: String(v.name || 'Voz').replace(/^(Microsoft|Google)\s+/i, '$1 ').replace(/\s*-\s*Spanish.*$/i, ''),
         detalle: v.lang + (v.localService === false ? ' · usa internet' : ''),
         sugerida: v === mejor
-      }));
+      })));
     }
     function fijarVozElegida(id) {
       vozLS.guardar(VOZ_CLAVE_ELEGIDA, id || '');
@@ -825,17 +826,173 @@ function abrirModalComposicion(pesoVal, grasaPct, sexo) {
     }
     function fijarVelocidadVoz(v) { if (VOZ_VELOCIDADES[v]) vozLS.guardar(VOZ_CLAVE_VELOCIDAD, v); }
     try { if ('speechSynthesis' in window) speechSynthesis.addEventListener('voiceschanged', () => { vozWeb = elegirVozWeb(); }); } catch (e) {}
+    // ==================== v25 · VOZ INCORPORADA DE PRO COACHING ====================
+    // Frases cortas grabadas (Piper, voz «claude» en español de México, licencia abierta) que viajan con la web.
+    // Habla cuando el teléfono no tiene una voz en español (o si el alumno la elige). Arma cada frase por trozos:
+    // «Serie 1 de 3.» + «40 kilos» + «y medio» + «10 repeticiones». No dice nombres de ejercicios ni del alumno.
+    const VOZ_PC_ID = 'pc-incorporada', VOZ_PC_VERSION = '1', CAJA_VOZ = 'procoaching-voz-v1';
+    const URL_WEB_PUBLICA = 'https://joelnavarro133-png.github.io/procoaching/';
+    const VozIncorporada = {
+      bufs: new Map(), fuentes: [], indice: null, precargando: false,
+      base() {
+        const h = location.hostname || '';
+        const externa = /script\.google|googleusercontent/i.test(h) || location.protocol === 'file:';
+        return (externa ? (window.PROCOACHING_WEB_URL || URL_WEB_PUBLICA) : '') + 'voz/';
+      },
+      url(id) { return this.base() + id + '.mp3?v=' + VOZ_PC_VERSION; },
+      posible() { return !!(window.AudioContext || window.webkitAudioContext); },
+      async bytes(id) {
+        const u = this.url(id);
+        try { if (window.caches) { const c = await caches.open(CAJA_VOZ); const g = await c.match(u); if (g) return await g.arrayBuffer(); } } catch (e) {}
+        const r = await fetch(u, { mode: 'cors', credentials: 'omit' });
+        if (!r.ok) throw new Error('voz ' + r.status);
+        try { if (window.caches) { const c = await caches.open(CAJA_VOZ); c.put(u, r.clone()); } } catch (e) {}
+        return await r.arrayBuffer();
+      },
+      detener() { this.turno = (this.turno || 0) + 1; this.fuentes.forEach(f => { try { f.stop(); } catch (e) {} }); this.fuentes = []; },
+      /** Dice el texto con los trozos grabados. Devuelve false si no hay ningún trozo para esa frase. */
+      hablar(texto, tasa) {
+        const ids = clipsDeTexto(texto);
+        if (!ids.length || !this.posible()) return false;
+        this.detener();
+        const turno = this.turno;
+        prepararAudio();
+        const ctx = audioCtxCronometro;
+        Promise.all(ids.map(x => this.cargar(x.id).catch(() => null))).then(bs => {
+          if (turno !== this.turno || !ctx) return;
+          const vel = Math.max(0.85, Math.min(1.15, (tasa || 0.95) / 0.95));
+          let t = ctx.currentTime + 0.06;
+          bs.forEach((b, i) => {
+            if (!b) return;
+            const f = ctx.createBufferSource(); f.buffer = b; f.playbackRate.value = vel; f.connect(ctx.destination); f.start(t);
+            this.fuentes.push(f);
+            t += b.duration / vel + (ids[i].pausa || 0.07);
+          });
+        });
+        this.precargar();
+        return true;
+      },
+      async cargar(id) {
+        if (this.bufs.has(id)) return this.bufs.get(id);
+        prepararAudio();
+        const ctx = audioCtxCronometro;
+        const datos = await this.bytes(id);
+        const b = await new Promise((ok, mal) => { try { const pr = ctx.decodeAudioData(datos, ok, mal); if (pr && pr.then) pr.then(ok, mal); } catch (e) { mal(e); } });
+        if (this.bufs.size > 160) this.bufs.delete(this.bufs.keys().next().value);
+        this.bufs.set(id, b);
+        return b;
+      },
+      /** En segundo plano, una sola vez: guarda todos los trozos en el teléfono (~2,7 MB) para que funcione sin internet. */
+      precargar() {
+        if (this.precargando) return; this.precargando = true;
+        setTimeout(async () => {
+          try {
+            const r = await fetch(this.base() + 'indice.json?v=' + VOZ_PC_VERSION, { mode: 'cors', credentials: 'omit' });
+            const ids = Object.keys(((await r.json()) || {}).clips || {});
+            for (let i = 0; i < ids.length; i += 4) {
+              await Promise.all(ids.slice(i, i + 4).map(id => this.bytes(id).catch(() => null)));
+            }
+          } catch (e) { this.precargando = false; }
+        }, 4000);
+      }
+    };
+    /** ¿Habla la voz incorporada? Si el alumno la eligió, o si no hay ninguna voz del teléfono. */
+    function usarVozIncorporada() {
+      if (vozLS.leer(VOZ_CLAVE_ELEGIDA) === VOZ_PC_ID) return true;
+      if (window.VozNativa) return false;
+      if (!vozWeb) vozWeb = elegirVozWeb();
+      return !vozWeb && VozIncorporada.posible();
+    }
+    // ---- Del texto a los trozos grabados ----
+    const DIA_CLIP = { LUNES: 'dia_lunes', MARTES: 'dia_martes', MIERCOLES: 'dia_miercoles', JUEVES: 'dia_jueves', VIERNES: 'dia_viernes', SABADO: 'dia_sabado', DOMINGO: 'dia_domingo' };
+    const FRASES_CLIP = {
+      '¡hola!': 'hola', 'diez segundos.': 'diez', 'tres, dos, uno.': 'tres', '¡a trabajar!': 'animo_0', '¡vamos!': 'animo_1', '¡tú puedes!': 'animo_2',
+      '¡con todo!': 'animo_3', '¡arriba, vamos!': 'animo_4', '¡buen trabajo!': 'cierre_0', '¡excelente sesión!': 'cierre_1',
+      '¡lo lograste, bien hecho!': 'cierre_2', '¡gran trabajo hoy!': 'cierre_3', 'tu coach subió el peso.': 'coach_sube',
+      'tu coach ajustó el peso.': 'coach_ajusta', '¡puedes con más peso!': 'puedes', '¿respetaste el tempo?': '', 'voz activada': 'voz_act',
+      'voz activada.': 'voz_act', 'ahora sí, a trabajar.': 'ahora_si', 'así te acompaño en el modo guiado.': 'prueba' };
+    const DESCANSOS_CLIP = [10, 15, 20, 25, 30, 40, 45, 50, 60, 75, 90, 105, 120, 150, 180, 210, 240, 300];
+    const numClip = n => (n >= 0 && n <= 120 ? 'n_' + n : '');
+    function clipsDato(d) {
+      d = d.trim().toLowerCase();
+      let m;
+      if ((m = /^(\d+) kilos?( y medio)?$/.exec(d))) { const n = +m[1]; return n >= 1 && n <= 250 ? ['kg_' + n].concat(m[2] ? ['y_medio'] : []) : [numClip(n), 'w_kilos']; }
+      if (d === 'medio kilo') return ['medio_kilo'];
+      if ((m = /^(\d+),\d+ kilos$/.exec(d))) return +m[1] >= 1 && +m[1] <= 250 ? ['kg_' + m[1]] : [];
+      if ((m = /^(\d+) repetici[oó]n(es)?$/.exec(d))) return +m[1] >= 1 && +m[1] <= 60 ? ['reps_' + m[1]] : [numClip(+m[1]), 'w_repeticiones'];
+      if ((m = /^(\d+) a (\d+) repeticiones$/.exec(d))) return [numClip(+m[1]), 'w_a'].concat(+m[2] <= 60 ? ['reps_' + m[2]] : [numClip(+m[2]), 'w_repeticiones']);
+      if ((m = /^(\d+) segundos$/.exec(d))) return [numClip(+m[1]), 'w_segundos'];
+      return ({ 'baja 20 por ciento': ['ind_baja'], 'sube 20 por ciento': ['ind_sube'], 'mismo peso': ['ind_mismo'], 'peso inicial': ['ind_inicial'] })[d] || [];
+    }
+    function clipsOracion(o, nombresEj) {
+      const s = o.trim(), b = s.toLowerCase();
+      let m;
+      if (b in FRASES_CLIP) return FRASES_CLIP[b] ? [FRASES_CLIP[b]] : [];
+      if (/^¡hola, .+!$/i.test(s)) return ['hola'];
+      if ((m = /^vamos con (.+)\.$/i.exec(s))) { const c = DIA_CLIP[normalizarDia(m[1])]; return c ? [c] : []; }
+      if ((m = /^(\d+) ejercicios?, (\d+) series?\.$/i.exec(s))) return [numClip(+m[1]), +m[1] === 1 ? 'w_ejercicio' : 'w_ejercicios', numClip(+m[2]), +m[2] === 1 ? 'w_serie' : 'w_series'];
+      if (/^superserie:/i.test(s)) return ['super'];
+      if (/^triserie:/i.test(s)) return ['tri'];
+      if (/^¡nuevo récord en .+!$/i.test(s)) return ['record'];
+      if ((m = /^entrenamiento completo: (\d+) series? en (\d+) minutos?\.$/i.exec(s))) return ['completo', numClip(+m[1]), +m[1] === 1 ? 'w_serie' : 'w_series', 'w_en', numClip(+m[2]), +m[2] === 1 ? 'w_minuto' : 'w_minutos'];
+      if ((m = /^descansa (.+)\.$/i.exec(s))) {
+        const seg = DESCANSOS_CLIP.find(x => tiempoVoz(x).toLowerCase() === m[1].toLowerCase());
+        if (seg) return ['desc_' + seg];
+        const n = /^(\d+) segundos?$/.exec(m[1]);
+        return n ? ['w_descansa', numClip(+n[1]), 'w_segundos'] : ['w_descansa'];
+      }
+      if (/^calentamiento de .+\.$/i.test(s)) return ['cal'];
+      if ((m = /^calentamiento (\d) de (\d): (.+), (\d+) repetici[oó]n(es)?\.$/i.exec(s))) {
+        return ['cal_' + m[1] + '_' + m[2]].concat(/barra sola/i.test(m[3]) ? ['barra'] : clipsDato(m[3]), clipsDato(m[4] + ' repeticiones'));
+      }
+      if ((m = /^(?:serie (\d+) de (\d+)(?:, parte (\d+) de (\d+))?|parte (\d+) de (\d+))(?:: (.*))?\.$/i.exec(s))) {
+        const out = [];
+        if (m[1]) out.push(+m[2] <= 10 ? 'serie_' + m[1] + '_' + m[2] : 'w_serie');
+        if (m[3]) out.push(+m[4] <= 5 ? 'parte_' + m[3] + '_' + m[4] : '');
+        if (m[5]) out.push(+m[6] <= 5 ? 'parte_' + m[5] + '_' + m[6] : '');
+        (m[7] || '').split(', ').forEach(d => clipsDato(d).forEach(x => out.push(x)));
+        return out;
+      }
+      // Nombre de ejercicio (con su tipo especial): «Siguiente ejercicio.» (la voz grabada no dice nombres)
+      if ((m = /^(.+?)(?:, (drop set|ascendente|pirámide))?\.$/i.exec(s)) && nombresEj.has(normalizarDia(m[1]))) {
+        return ['siguiente'].concat(m[2] ? [({ 'drop set': 'drop', ascendente: 'asc', 'pirámide': 'pir' })[m[2].toLowerCase()]] : []);
+      }
+      return [];
+    }
+    /** Texto → [{ id, pausa }] (pausa en s después de cada trozo). */
+    function clipsDeTexto(texto) {
+      let t = String(texto || '').trim();
+      const out = [];
+      const lista = Array.from(new Set(FRASES_MOTIVADORAS)).map(x => x.replace(/^["“]|["”]$/g, '').trim());
+      let fraseId = '';
+      const iFrase = t.indexOf('Tu frase de hoy:');
+      if (iFrase >= 0) {
+        const k = lista.findIndex(f => t.indexOf(f, iFrase) >= 0);
+        if (k >= 0) fraseId = 'frase_' + k;
+        t = t.slice(0, iFrase).trim();
+      }
+      const nombresEj = new Set((estadoGlobal.rutinaActual || []).map(r => normalizarDia(nombreVoz(r.ejercicio))));
+      t.split(/(?<=[.!?])\s+/).forEach(o => {
+        const ids = clipsOracion(o, nombresEj).filter(Boolean);
+        ids.forEach((id, i) => out.push({ id, pausa: i === ids.length - 1 ? 0.22 : 0.07 }));
+      });
+      if (fraseId) out.push({ id: fraseId, pausa: 0.2 });
+      return out;
+    }
+
     function vozDisponible() {
       if (window.VozNativa) return true;
       if (!vozWeb) vozWeb = elegirVozWeb();
-      return !!vozWeb;
+      return !!vozWeb || VozIncorporada.posible();
     }
     function detenerVoz() {
       vozPendiente && clearTimeout(vozPendiente.t); vozPendiente = null; vozBloqueadaHasta = 0;
+      VozIncorporada.detener();
       try { if (window.VozNativa) window.VozNativa.detener(); else if ('speechSynthesis' in window) speechSynthesis.cancel(); } catch (e) {}
     }
     function decirAhora(texto) {
       try {
+        if (usarVozIncorporada()) return VozIncorporada.hablar(texto, tasaVoz());   // v25
         if (window.VozNativa) { window.VozNativa.hablar(texto, tasaVoz()); return true; }
         if (!vozWeb) vozWeb = elegirVozWeb();
         if (!vozWeb) return false;

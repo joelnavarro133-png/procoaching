@@ -1,0 +1,12 @@
+Voz incorporada de PRO COACHING
+================================
+
+Frases cortas grabadas con Piper TTS (https://github.com/rhasspy/piper),
+voz «es_MX-claude-high» del repositorio rhasspy/piper-voices en Hugging Face.
+
+- Piper y el repositorio de voces: licencia MIT.
+- Voz es_MX «claude» (high): licencia Apache-2.0, según su ficha (MODEL_CARD).
+
+Las grabaciones se generaron una sola vez y viajan con la web (carpeta voz/).
+Se usan cuando el teléfono no tiene una voz en español instalada, o si el alumno
+elige «Voz de PRO COACHING» en Mi perfil. No dicen nombres de alumnos ni de ejercicios.
