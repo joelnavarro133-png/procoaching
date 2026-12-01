@@ -2015,6 +2015,7 @@ function GS() {
       const token = estadoGlobal.user.token;
       Object.assign(estadoGlobal.user, res.user, { token: token });
       guardarCacheSesion(res);
+      if (typeof revisarAceptacionLegal === 'function') revisarAceptacionLegal();   // v26: el servidor manda si falta aceptar
       if (res.user.rol === 'COACH') {
         const antes = JSON.stringify([estadoGlobal.alumnos || [], estadoGlobal.plantillas || []]);
         estadoGlobal.alumnos = res.alumnos || [];
@@ -2086,6 +2087,7 @@ function GS() {
         inicializarPanelAlumno(res.user, res.progreso || [], res.rutina || [], res.coach || {});
       }
       if (!opciones.desdeCache && window.ProCatalogo && res.versionCatalogo) window.ProCatalogo.verificar(res.versionCatalogo);
+      if (typeof revisarAceptacionLegal === 'function') revisarAceptacionLegal();   // v26
     }
 
     /**

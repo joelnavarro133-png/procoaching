@@ -229,7 +229,8 @@
   }
 
   // --- Botón «Atrás» de Android: cierra la ventana abierta; si no hay ninguna, minimiza la app ---
-  const CIERRES = { modalEjercicio: 'cerrarModalEjercicio', hojaDuplicar: 'cerrarDuplicar', modalGuiado: 'cerrarModoGuiado' };
+  const CIERRES = { modalEjercicio: 'cerrarModalEjercicio', hojaDuplicar: 'cerrarDuplicar', modalGuiado: 'cerrarModoGuiado',
+    modalLegal: 'atrasLegal', modalLectorLegal: 'cerrarLectorLegal' };   // v26
   if (P.App && P.App.addListener) {
     // v23: al pasar a segundo plano avisa al servidor (deja de figurar «en línea»); al volver, se reconecta
     P.App.addListener('pause', () => { if (typeof window.avisarDesconexionApp === 'function') window.avisarDesconexionApp(); });

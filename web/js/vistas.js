@@ -2138,7 +2138,7 @@
             <textarea id="perfMensajeReporte" maxlength="240" rows="3" oninput="document.getElementById('perfMsjCuenta').textContent = this.value.length + '/240'"
               placeholder="Ej.: Sigue así, cada semana suma. ¡Vamos por más!" class="w-full p-3 bg-slate-900 border border-slate-800 rounded-xl text-white text-sm">${escHtml(msj)}</textarea>
             <p class="flex justify-between text-[11px] text-slate-400"><span>Aparece al final del reporte, junto a tu foto y tu WhatsApp.</span><span id="perfMsjCuenta">${msj.length}/240</span></p>
-          </div>`;
+          </div>` + bloqueLegalPerfil();
         return;
       }
       if (u.rol !== 'ALUMNO') { cont.innerHTML = ''; return; }
@@ -2163,8 +2163,133 @@
             </select></div>
           <button type="button" onclick="probarVoz()" class="w-full bg-slate-800 hover:bg-slate-700 border border-slate-700 text-emerald-300 font-bold py-2.5 rounded-xl text-xs transition">${ico('play', 'w-4 h-4')} Probar voz</button>
           <p id="perfVozNota" class="text-[11px] text-slate-400 leading-relaxed"></p>
-        </div>`;
+        </div>` + bloqueLegalPerfil();
       llenarVocesPerfil();
+    }
+    // ==================== v26 · TÉRMINOS Y CONDICIONES + POLÍTICA DE PRIVACIDAD ====================
+    // Al entrar (primera vez, o cuando cambia la versión) se piden dos casillas: Términos + Privacidad + mayor de 18,
+    // y datos de salud (alumno) o compromiso sobre los datos de sus alumnos (coach). Sin aceptar no se puede usar la app.
+    // El texto viene de js/legal.js (generado desde legal/*.md). El servidor guarda la constancia en la hoja ACEPTACIONES.
+    const CORREO_LEGAL = 'joelnavarro133@gmail.com';
+    function origenApp() {
+      try { if (window.Capacitor && (typeof Capacitor.isNativePlatform !== 'function' || Capacitor.isNativePlatform())) return 'apk'; } catch (e) {}
+      return /script\.google|googleusercontent/i.test(location.hostname || '') ? 'gas' : 'web';
+    }
+    function legalPendiente(u) {
+      u = u || estadoGlobal.user;
+      return !!(u && u.legal && u.legal.aceptada === false && window.TEXTO_LEGAL);   // servidor sin v26: no pide nada
+    }
+    function revisarAceptacionLegal() { if (legalPendiente()) mostrarAceptacionLegal(); else cerrarAceptacionLegal(); }
+    function cerrarAceptacionLegal() { const m = document.getElementById('modalLegal'); if (m) m.remove(); cerrarLectorLegal(); }
+    function atrasLegal() { if (document.getElementById('modalLectorLegal')) cerrarLectorLegal(); }   // Atrás de Android: no la salta
+    function mostrarAceptacionLegal() {
+      if (document.getElementById('modalLegal') || !estadoGlobal.user) return;
+      const T = window.TEXTO_LEGAL, coach = estadoGlobal.user.rol === 'COACH';
+      const casilla = (id, texto) => `
+        <label for="${id}" class="flex items-start gap-3 p-3 rounded-2xl bg-slate-900 border border-slate-700 cursor-pointer has-[:checked]:border-emerald-500/70">
+          <input type="checkbox" id="${id}" onchange="actualizarBotonLegal()" class="mt-0.5 w-6 h-6 shrink-0 accent-emerald-500">
+          <span class="text-sm text-slate-200 leading-snug">${texto}</span></label>`;
+      const el = document.createElement('div');
+      el.id = 'modalLegal';
+      el.className = 'fixed inset-0 z-[140] bg-slate-950 overflow-y-auto';
+      el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-labelledby', 'tituloLegal');
+      el.innerHTML = `
+        <div class="min-h-full flex items-center justify-center p-4" style="padding-top:max(1rem,env(safe-area-inset-top));padding-bottom:max(1rem,env(safe-area-inset-bottom))">
+          <div class="w-full max-w-md">
+            <div id="legalPaso1">
+              <div class="flex items-center gap-3 mb-4"><span class="w-12 h-12 rounded-2xl bg-emerald-500/15 text-emerald-300 flex items-center justify-center shrink-0">${ico('shield', 'w-7 h-7')}</span>
+                <div><h2 id="tituloLegal" class="text-xl font-black text-white leading-tight focus:outline-none">Antes de continuar</h2>
+                <p class="text-xs text-slate-400">Versión ${escHtml(T.version)} · ${escHtml(T.fecha.split('-').reverse().join('/'))}</p></div></div>
+              <p class="text-sm text-slate-300 leading-relaxed">PRO COACHING tiene <b class="text-white">Términos y Condiciones</b> y una <b class="text-white">Política de Privacidad</b>. Léelos y marca las casillas para ${coach ? 'seguir usando la app' : 'seguir entrenando con la app'}.</p>
+              <div class="grid grid-cols-2 gap-2 my-4">
+                <button type="button" onclick="abrirLectorLegal('terminos')" class="min-h-[48px] rounded-2xl bg-slate-800 border border-slate-700 text-emerald-300 text-xs font-bold inline-flex items-center justify-center gap-1.5">${ico('file-text', 'w-4 h-4')} Leer Términos</button>
+                <button type="button" onclick="abrirLectorLegal('privacidad')" class="min-h-[48px] rounded-2xl bg-slate-800 border border-slate-700 text-emerald-300 text-xs font-bold inline-flex items-center justify-center gap-1.5">${ico('lock', 'w-4 h-4')} Leer Privacidad</button>
+              </div>
+              <div class="space-y-2">
+                ${casilla('legTerminos', 'Tengo <b class="text-white">18 años o más</b> y acepto los <b class="text-white">Términos y Condiciones</b> y la <b class="text-white">Política de Privacidad</b>.')}
+                ${coach
+                  ? casilla('legExtra', 'Como coach, soy <b class="text-white">responsable de los datos de mis alumnos</b>: los registro con su permiso, los uso solo para entrenarlos y los mantengo en reserva (punto 4 de los Términos).')
+                  : casilla('legExtra', 'Autorizo a mi coach a registrar y usar mis <b class="text-white">datos de salud</b> (peso, medidas, % de grasa, fotos de evaluación y molestias) solo para mi entrenamiento (punto 3 de la Política de Privacidad).')}
+              </div>
+              <p id="legalError" class="hidden mt-3 text-sm text-rose-300" role="alert"></p>
+              <button type="button" id="btnLegalOk" disabled onclick="enviarAceptacionLegal()" class="mt-4 w-full min-h-[52px] rounded-2xl bg-emerald-500 text-slate-950 font-extrabold inline-flex items-center justify-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed">${ico('check', 'w-5 h-5')} Aceptar y continuar</button>
+              <button type="button" onclick="noAceptarLegal()" class="mt-2 w-full min-h-[44px] rounded-2xl text-slate-400 text-sm font-bold">No acepto</button>
+              <p class="text-[11px] text-slate-400 text-center mt-3">Dudas o reclamos: <a href="mailto:${CORREO_LEGAL}" class="text-emerald-300 underline">${CORREO_LEGAL}</a></p>
+            </div>
+            <div id="legalPaso2" class="hidden text-center">
+              <span class="w-12 h-12 mx-auto rounded-2xl bg-amber-500/15 text-amber-300 flex items-center justify-center mb-3">${ico('triangle-alert', 'w-7 h-7')}</span>
+              <h2 class="text-xl font-black text-white">¿Seguro que no aceptas?</h2>
+              <p class="text-sm text-slate-300 leading-relaxed mt-2">Sin aceptar no puedes usar PRO COACHING y se cerrará tu sesión. Si quieres que se den de baja tu cuenta y tus datos, escribe a ${coach ? '' : 'tu coach o a '}<a href="mailto:${CORREO_LEGAL}" class="text-emerald-300 underline">${CORREO_LEGAL}</a>.</p>
+              <button type="button" onclick="volverLegal()" class="mt-5 w-full min-h-[52px] rounded-2xl bg-emerald-500 text-slate-950 font-extrabold">Volver a leer</button>
+              <button type="button" onclick="cerrarAceptacionLegal(); cerrarSesion()" class="mt-2 w-full min-h-[48px] rounded-2xl bg-slate-800 border border-slate-700 text-slate-200 font-bold inline-flex items-center justify-center gap-2">${ico('log-out', 'w-4 h-4')} Cerrar sesión</button>
+            </div>
+          </div>
+        </div>`;
+      document.body.appendChild(el);
+      try { if (typeof guiado !== 'undefined' && guiado) cerrarModoGuiado(); } catch (e) {}
+      setTimeout(() => { const t = document.getElementById('tituloLegal'); if (t) { t.tabIndex = -1; t.focus(); } }, 60);
+    }
+    function actualizarBotonLegal() {
+      const b = document.getElementById('btnLegalOk');
+      if (b) b.disabled = !(document.getElementById('legTerminos').checked && document.getElementById('legExtra').checked);
+    }
+    function noAceptarLegal() { document.getElementById('legalPaso1').classList.add('hidden'); document.getElementById('legalPaso2').classList.remove('hidden'); }
+    function volverLegal() { document.getElementById('legalPaso2').classList.add('hidden'); document.getElementById('legalPaso1').classList.remove('hidden'); }
+    function enviarAceptacionLegal() {
+      const b = document.getElementById('btnLegalOk'), err = document.getElementById('legalError');
+      const u = estadoGlobal.user, T = window.TEXTO_LEGAL;
+      if (!b || !u || b.disabled) return;
+      const ok = document.getElementById('legTerminos').checked, extra = document.getElementById('legExtra').checked;
+      const coach = u.rol === 'COACH';
+      b.disabled = true; b.innerHTML = ico('loader-circle', 'w-5 h-5 animate-spin') + ' Guardando…'; err.classList.add('hidden');
+      const fallar = msj => { err.textContent = msj; err.classList.remove('hidden'); b.innerHTML = ico('check', 'w-5 h-5') + ' Aceptar y continuar'; actualizarBotonLegal(); };
+      GS().withSuccessHandler(res => {
+        if (!res || !res.success) { fallar((res && res.error) || 'No se pudo guardar tu aceptación. Inténtalo de nuevo.'); return; }
+        u.legal = { version: res.version, aceptada: true, fecha: res.fecha };
+        try {   // la sesión guardada en el teléfono también queda aceptada
+          const snap = JSON.parse(LS.get(CLAVE_CACHE_SESION) || 'null');
+          if (snap && snap.user) { snap.user.legal = u.legal; LS.set(CLAVE_CACHE_SESION, JSON.stringify(snap)); }
+        } catch (e) {}
+        cerrarAceptacionLegal();
+        mostrarToast('✅ Gracias. Puedes volver a leer los Términos y la Política en Mi perfil.');
+      }).withFailureHandler(() => fallar('Sin conexión: conéctate a internet y vuelve a tocar «Aceptar y continuar».'))
+        .aceptarTerminos({ version: T.version, terminos: ok, salud: !coach && extra, coach: coach && extra, origen: origenApp() });
+    }
+    function abrirLectorLegal(cual) {
+      cerrarLectorLegal();
+      const T = window.TEXTO_LEGAL; if (!T) return;
+      const titulo = cual === 'privacidad' ? 'Política de Privacidad' : 'Términos y Condiciones';
+      const el = document.createElement('div');
+      el.id = 'modalLectorLegal';
+      el.className = 'fixed inset-0 z-[150] bg-slate-950 flex flex-col';
+      el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', titulo);
+      el.innerHTML = `
+        <div class="flex items-center gap-2 px-3 py-2 border-b border-slate-800 bg-slate-900" style="padding-top:max(.5rem,env(safe-area-inset-top))">
+          <button type="button" onclick="cerrarLectorLegal()" aria-label="Volver" class="w-11 h-11 rounded-xl bg-slate-800 text-slate-200 inline-flex items-center justify-center">${ico('arrow-left', 'w-5 h-5')}</button>
+          <p class="font-extrabold text-white text-sm">${titulo}</p></div>
+        <div class="flex-1 overflow-y-auto px-4 py-4" style="padding-bottom:max(1rem,env(safe-area-inset-bottom))">
+          <article class="legal-texto max-w-2xl mx-auto">${cual === 'privacidad' ? T.privacidad : T.terminos}
+            <p class="legal-pie">Versión ${escHtml(T.version)} · vigente desde el ${escHtml(T.fecha.split('-').reverse().join('/'))}</p></article>
+          <button type="button" onclick="cerrarLectorLegal()" class="block w-full max-w-2xl mx-auto mt-4 min-h-[48px] rounded-2xl bg-slate-800 border border-slate-700 text-slate-200 font-bold">Volver</button>
+        </div>`;
+      document.body.appendChild(el);
+    }
+    function cerrarLectorLegal() { const m = document.getElementById('modalLectorLegal'); if (m) m.remove(); }
+    function bloqueLegalPerfil() {
+      const T = window.TEXTO_LEGAL, u = estadoGlobal.user;
+      if (!T || !u) return '';
+      const l = u.legal || {};
+      const f = l.fecha ? new Date(l.fecha) : null;
+      const estado = l.aceptada ? 'Aceptaste la versión ' + escHtml(l.version || T.version) + (f && !isNaN(f) ? ' el ' + f.toLocaleDateString('es-PE') : '') + '.' : 'Versión ' + escHtml(T.version) + '.';
+      return `
+        <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-2 mt-3">
+          <p class="flex items-center gap-1.5 text-xs font-extrabold text-emerald-400 uppercase tracking-wider">${ico('shield', 'w-4 h-4')} Términos y privacidad</p>
+          <div class="grid grid-cols-2 gap-2">
+            <button type="button" onclick="abrirLectorLegal('terminos')" class="min-h-[44px] rounded-xl bg-slate-800 border border-slate-700 text-slate-200 text-xs font-bold">Términos y Condiciones</button>
+            <button type="button" onclick="abrirLectorLegal('privacidad')" class="min-h-[44px] rounded-xl bg-slate-800 border border-slate-700 text-slate-200 text-xs font-bold">Política de Privacidad</button>
+          </div>
+          <p class="text-[11px] text-slate-400">${estado} Dudas, reclamos o baja de tus datos: <a href="mailto:${CORREO_LEGAL}" class="text-emerald-300 underline">${CORREO_LEGAL}</a></p>
+        </div>`;
     }
     async function llenarVocesPerfil() {
       const s = document.getElementById('perfVozId'), nota = document.getElementById('perfVozNota');
@@ -2313,6 +2438,7 @@
       if (tokenActual && sinAvisarServidor !== true) {
         try { google.script.run.withFailureHandler(() => {}).cerrarSesionServidor(tokenActual); } catch (e) {}
       }
+      cerrarAceptacionLegal();               // v26
       LS.del(CLAVE_TOKEN);
       LS.del(CLAVE_CACHE_SESION);          // los datos guardados en el teléfono se borran al salir
       CajaLocal.borrarDatosUsuario();       // v18: fotos de perfil y vistas guardadas

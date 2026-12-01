@@ -95,3 +95,20 @@
 @media (min-width: 768px) {
   #coachView:not(.hidden) { display: flex; gap: 1.5rem; padding: 1.25rem; }
 }
+
+/* v26 · Texto de los Términos y la Política de Privacidad (lector dentro de la app) */
+.legal-texto { color: #cbd5e1; font-size: 15px; line-height: 1.6; }
+.legal-texto h2 { color: #fff; font-size: 1.35rem; font-weight: 900; line-height: 1.25; margin: 0 0 1rem; }
+.legal-texto h3 { color: #6ee7b7; font-size: 1rem; font-weight: 800; margin: 1.6rem 0 .5rem; }
+.legal-texto p { margin: 0 0 .75rem; }
+.legal-texto b { color: #fff; }
+.legal-texto ol, .legal-texto ul { margin: 0 0 .9rem; padding-left: 1.4rem; }
+.legal-texto ol { list-style: decimal; }
+.legal-texto ul { list-style: disc; }
+.legal-texto li { margin: .3rem 0; }
+.legal-texto a { color: #6ee7b7; text-decoration: underline; }
+.legal-texto .legal-tabla { overflow-x: auto; margin: 0 0 1rem; border: 1px solid #1e293b; border-radius: .75rem; }
+.legal-texto table { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 520px; }
+.legal-texto th { background: #0f172a; color: #fff; text-align: left; font-weight: 800; }
+.legal-texto th, .legal-texto td { padding: .55rem .7rem; border-bottom: 1px solid #1e293b; vertical-align: top; }
+.legal-texto .legal-pie { color: #94a3b8; font-size: 12px; margin-top: 1.5rem; }

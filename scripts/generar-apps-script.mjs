@@ -39,7 +39,8 @@ if ((indice.match(/<\?/g) || []).length !== 4) throw new Error('index.html conti
 
 const aviso = 'Generado desde web/ con scripts/generar-apps-script.mjs. No lo edites a mano: edita web/ y vuelve a generar.';
 const envolverJs = (archivo, nombre) => {
-  const js = leer('js/' + archivo);
+  // v26: JS_Vistas lleva también el texto legal (js/legal.js), así no hace falta otro archivo en Apps Script
+  const js = (archivo === 'vistas.js' ? leer('js/legal.js') + '\n' : '') + leer('js/' + archivo);
   if (/<\/script/i.test(js)) throw new Error(archivo + ' contiene «</script»');
   return `<script>\n// ${nombre}.html · ${aviso}\n${js}\n</script>\n`;
 };
