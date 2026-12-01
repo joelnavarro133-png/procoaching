@@ -172,6 +172,14 @@
             ${tipos.map(t => `<option value="${t[0]}" ${t[0] === tipoPrev ? 'selected' : ''}>${t[1]}</option>`).join('')}
           </select>
           <p class="r-aviso hidden mt-2 text-xs font-semibold text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg px-2.5 py-2" role="status"></p>
+        </div>
+        <div class="mt-3">
+          <label class="${lbl}">${ico('flame', 'w-4 h-4')} Calentamiento (series de aproximación)</label>
+          <select class="r-cal w-full p-2.5 bg-slate-900 rounded-xl border border-slate-700 font-bold text-amber-300 text-sm">
+            <option value="">Automático (desde 40 kg)</option>
+            <option value="si">Sí, siempre</option>
+            <option value="no">No</option>
+          </select>
         </div>`;
       lista.appendChild(card);
       avisoTipoSerie(card.querySelector('.r-rep'));
@@ -203,6 +211,7 @@
       caja.className = 'r-media shrink-0 w-24 h-24 sm:w-28 sm:h-28 rounded-xl bg-white border border-slate-700 overflow-hidden flex items-center justify-center cursor-pointer';
       caja.innerHTML = `<img src="${urlMini(e.media)}" alt="" loading="lazy" decoding="async" class="w-full h-full object-contain p-1">`;
       caja.onclick = () => abrirModalEjercicio(e.id, nombreEsDe(e), e.media);
+      programarPreviaMusculos();   // v24
     }
 
     let ultimaFilaBorrada = null;
@@ -228,7 +237,34 @@
       cards.forEach((c, i) => { c.querySelector('.r-num').textContent = i + 1; });
       const vacio = document.getElementById('constructorVacio');
       if (vacio) vacio.classList.toggle('hidden', cards.length > 0);
+      programarPreviaMusculos();
     }
+    // ---- v24 · Vista previa de los músculos de cada día mientras el coach arma la rutina ----
+    let previaMusculosT = null;
+    function programarPreviaMusculos() { clearTimeout(previaMusculosT); previaMusculosT = setTimeout(pintarPreviaMusculos, 250); }
+    function pintarPreviaMusculos() {
+      const cont = document.getElementById('previaMusculos'); if (!cont) return;
+      const filas = [...document.querySelectorAll('#listaConstructorRutina .fila-rutina')].map(tr => ({
+        dia: tr.querySelector('.r-dia').value, musculo: tr.querySelector('.r-musc').value, idEjercicio: (tr.querySelector('.r-idej') || {}).value || '',
+        serie: tr.querySelector('.r-ser').value || '3', ejercicio: tr.querySelector('.r-ejer').value
+      })).filter(r => r.ejercicio.trim());
+      const dias = DIAS_SEMANA.filter(d => filas.some(r => r.dia === d));
+      if (!dias.length) { cont.innerHTML = ''; return; }
+      const ed = estadoGlobal.edicionRutina, selAl = document.getElementById('selectAlumnoRutina');
+      const sexo = sexoDibujo(ed ? ed.destino : (selAl && selAl.value) || '');
+      cont.innerHTML = `<div class="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+        <p class="text-xs font-black text-slate-300 uppercase tracking-wider inline-flex items-center gap-1.5">${ico('activity', 'w-4 h-4 text-emerald-400')} Músculos por día</p>
+        <div class="flex gap-3 overflow-x-auto no-scrollbar mt-3 pb-1">${dias.map(d => {
+          const sz = seriesPorZona(filas.filter(r => r.dia === d)), zs = Object.keys(sz);
+          return `<div class="shrink-0 w-[140px] bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-center">
+            <p class="text-[11px] font-black text-emerald-300 uppercase">${escHtml(d)}</p>
+            <div class="flex justify-center mt-1.5">${svgMapaMuscular(intensidadesDe(sz), sexo, 52, d + ': ' + nombresZonas(zs).join(', '))}</div>
+            <p class="text-[11px] text-slate-400 mt-1.5 leading-tight">${escHtml(nombresZonas(zs).slice(0, 4).join(' · ') || 'Escribe el músculo')}</p></div>`;
+        }).join('')}</div>
+        <p class="text-[10px] text-slate-500 mt-2">Más intenso = más series. Figura del cuerpo: MuscleMap (licencia MIT).</p></div>`;
+    }
+    document.addEventListener('input', e => { if (e.target && e.target.closest && e.target.closest('#listaConstructorRutina')) programarPreviaMusculos(); });
+    document.addEventListener('change', e => { if (e.target && e.target.closest && e.target.closest('#listaConstructorRutina')) programarPreviaMusculos(); });
 
     // Añadir ejercicio: primero se elige en la biblioteca (con GIF); "libre" crea la tarjeta vacía
     function agregarFilaEjercicio(desdeBiblioteca = true) {
@@ -317,6 +353,8 @@
           if (op) selTipo.value = op.value;
         }
         avisoTipoSerie(selTipo);
+        const selCal = card.querySelector('.r-cal');   // v24
+        if (selCal && r.opciones && (r.opciones.cal === 'si' || r.opciones.cal === 'no')) selCal.value = r.opciones.cal;
         if (r.nombreEn) { const en = card.querySelector('.r-en'); en.textContent = 'EN · ' + r.nombreEn; en.classList.remove('hidden'); }
         if (r.media) {
           const caja = card.querySelector('.r-media');
@@ -398,7 +436,8 @@
             excentrica: tr.querySelector('.r-exc').value,
             pausaExcentrica: tr.querySelector('.r-pexc').value,
             descanso: tr.querySelector('.r-desc').value || '0',
-            tipoEjercicio: tr.querySelector('.r-tipo').value
+            tipoEjercicio: tr.querySelector('.r-tipo').value,
+            opciones: (tr.querySelector('.r-cal') || { value: '' }).value ? { cal: tr.querySelector('.r-cal').value } : {}   // v24
           });
         }
       });
@@ -963,6 +1002,7 @@
           estadoGlobal.historialRutinas = res.historialRutinas || [];
           estadoGlobal.semanas = res.semanas || [];
           estadoGlobal.checkinsCoach = { idAlumno, lista: res.checkins || [] };
+          estadoGlobal.progresiones = res.progresiones || null;   // v24: el coach ve el peso aprobado en la rutina del alumno
           estadoGlobal.notasCoach = Object.assign({ idAlumno }, res.notasCoach || {});
           inicializarProgresoCoach();
           estadoGlobal.diaSeleccionado = obtenerDiaActualSemana();
@@ -1096,6 +1136,7 @@
     let actividadCoach = {}, actividadHoy = '', actividadTimer = null;
 
     function iniciarActividadCoach() {
+      progCoach = null;   // v24: otro coach puede iniciar sesión en el mismo equipo
       cargarActividadCoach();
       clearInterval(actividadTimer);
       // v19: cada 30 s con el inicio a la vista («Entrenando ahora»); cada 60 s en el resto
@@ -1124,7 +1165,187 @@
         renderTarjetasAlumnos();
         const modal = document.getElementById('modalActividadHoy');
         if (modal && !modal.classList.contains('hidden')) renderListaActividadHoy();
+        // v24: si cambió el número de «Pesos por aprobar», se traen los avisos
+        if (!progCoach || (typeof res.pendientesPeso === 'number' && progCoach.pendientes.length !== res.pendientesPeso)) cargarProgresionesCoach();
       }).withFailureHandler(() => {}).obtenerActividadAlumnos();
+    }
+
+    // ==================== v24 · PESOS POR APROBAR ====================
+    // «Puede subir» (+3 reps con tempo respetado) y «estancado» (3 sesiones sin llegar). El coach aprueba,
+    // con el peso que quiera, o rechaza. Lo aprobado es el peso sugerido del alumno.
+    let progCoach = null;
+    function cargarProgresionesCoach(cb) {
+      GS().withSuccessHandler(res => {
+        if (!res || !res.success) return;
+        progCoach = { pendientes: res.pendientes || [], respondidas: res.respondidas || [] };
+        refrescarPesosCoach();
+        if (cb) cb();
+      }).withFailureHandler(() => {}).obtenerProgresionesCoach();
+    }
+    function refrescarPesosCoach() {
+      const tabHoy = document.getElementById('tabHoyCoach');
+      if (tabHoy && !tabHoy.classList.contains('hidden') && typeof renderHoyCoach === 'function') renderHoyCoach();
+      const m = document.getElementById('modalPesos'); if (m) pintarModalPesos();
+      const f = document.getElementById('bloquePesosFicha'); if (f) f.innerHTML = htmlPesosFicha(f.dataset.id);
+    }
+    const kgC = v => String(Math.round(Number(v) * 100) / 100).replace('.', ',');
+    function filaPeso(p, conAlumno) {
+      const sube = p.tipo === 'SUBIR';
+      return `<li class="rounded-2xl border ${sube ? 'border-emerald-500/40 bg-emerald-500/5' : 'border-sky-500/40 bg-sky-500/5'} p-3" data-prg="${escHtml(p.id)}">
+        <div class="flex items-start gap-3">
+          <span class="w-10 h-10 rounded-xl ${sube ? 'bg-emerald-500/15 text-emerald-300' : 'bg-sky-500/15 text-sky-300'} flex items-center justify-center shrink-0">${ico(sube ? 'trending-up' : 'trending-down', 'w-5 h-5')}</span>
+          <div class="min-w-0 flex-1">
+            ${conAlumno ? `<button type="button" onclick="cerrarModalPesos(); abrirFichaAlumno('${escHtml(p.idAlumno)}')" class="text-sm font-extrabold text-white hover:underline">${escHtml(nombreCortoCoach(p.alumno || ''))}</button>` : ''}
+            <p class="text-sm font-bold ${conAlumno ? 'text-slate-200' : 'text-white'} leading-tight">${escHtml(p.ejercicio)} <span class="text-xs font-semibold text-slate-400">· ${escHtml(String(p.dia || '').toLowerCase())}</span></p>
+            <p class="text-xs ${sube ? 'text-emerald-300' : 'text-sky-300'} font-bold mt-0.5">${sube ? 'Puede subir de peso' : 'Estancado: propone bajar 10 %'}</p>
+            <p class="text-xs text-slate-400 mt-0.5">${escHtml(p.detalle || '')}</p>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 mt-3">
+          <span class="text-sm font-bold text-slate-300">${kgC(p.kgActual)} kg →</span>
+          <label class="relative"><span class="sr-only">Nuevo peso para ${escHtml(p.ejercicio)}</span>
+            <input id="kgPrg-${escHtml(p.id)}" type="number" inputmode="decimal" step="0.5" min="0" value="${escHtml(String(p.kgPropuesto))}"
+              class="w-24 h-11 pr-7 bg-slate-950 border border-slate-700 rounded-xl text-center text-base font-black text-white"><span class="absolute right-2 top-1/2 -translate-y-1/2 text-xs text-slate-400 font-bold pointer-events-none">kg</span></label>
+          <button type="button" onclick="responderPeso('${escHtml(p.id)}', true)" class="flex-1 min-w-[96px] min-h-[44px] rounded-xl bg-emerald-500 text-slate-950 text-sm font-extrabold inline-flex items-center justify-center gap-1.5">${ico('check', 'w-4 h-4')} Aprobar</button>
+          <button type="button" onclick="responderPeso('${escHtml(p.id)}', false)" class="min-h-[44px] px-3 rounded-xl bg-slate-800 border border-slate-700 text-slate-200 text-sm font-bold">Rechazar</button>
+        </div>
+      </li>`;
+    }
+    function htmlPesosInicio() {
+      if (!progCoach || !progCoach.pendientes.length) return '';
+      const n = progCoach.pendientes.length;
+      return `
+        <section id="hoyPesos" class="bg-slate-900 border-2 border-emerald-500/40 rounded-2xl p-4" aria-labelledby="tituloPesos">
+          <div class="flex items-center justify-between gap-2">
+            <h3 id="tituloPesos" class="text-base font-black text-white flex items-center gap-2">${ico('dumbbell', 'w-5 h-5 text-emerald-400')} Pesos por aprobar</h3>
+            <span class="bg-emerald-500 text-slate-950 text-xs font-black px-2.5 py-1 rounded-full">${n}</span>
+          </div>
+          <p class="text-xs text-slate-400 mt-0.5 mb-3">Tus alumnos avisan cuando hacen 3 repeticiones de más con buen tempo, o cuando se estancan. Puedes cambiar el peso antes de aprobar.</p>
+          <ul class="space-y-2">${progCoach.pendientes.slice(0, 2).map(p => filaPeso(p, true)).join('')}</ul>
+          ${n > 2 ? `<button type="button" onclick="abrirModalPesos()" class="w-full min-h-[44px] mt-2 text-sm font-bold text-emerald-300 rounded-xl hover:bg-slate-800/60">Ver los ${n} avisos</button>` : ''}
+        </section>`;
+    }
+    function abrirModalPesos() {
+      if (document.getElementById('modalPesos')) return pintarModalPesos();
+      const el = document.createElement('div');
+      el.id = 'modalPesos';
+      el.className = 'fixed inset-0 z-[70] bg-slate-950/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4';
+      el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-labelledby', 'tituloModalPesos');
+      el.onclick = e => { if (e.target === el) cerrarModalPesos(); };
+      document.body.appendChild(el);
+      pintarModalPesos();
+    }
+    function cerrarModalPesos() { const m = document.getElementById('modalPesos'); if (m) m.remove(); }
+    function pintarModalPesos() {
+      const el = document.getElementById('modalPesos'); if (!el) return;
+      const pend = (progCoach && progCoach.pendientes) || [];
+      el.innerHTML = `<div class="w-full sm:max-w-lg max-h-[92vh] overflow-y-auto bg-slate-900 border border-slate-700 rounded-t-3xl sm:rounded-3xl p-5">
+        <div class="flex items-center justify-between gap-3 mb-3">
+          <h3 id="tituloModalPesos" class="text-lg font-black text-white inline-flex items-center gap-2">${ico('dumbbell', 'w-5 h-5 text-emerald-400')} Pesos por aprobar</h3>
+          <button type="button" onclick="cerrarModalPesos()" aria-label="Cerrar" class="w-11 h-11 rounded-xl bg-slate-800 text-slate-200 flex items-center justify-center">${ico('x', 'w-5 h-5')}</button>
+        </div>
+        ${pend.length ? `<ul class="space-y-2">${pend.map(p => filaPeso(p, true)).join('')}</ul>` : `<p class="text-sm text-slate-400 py-6 text-center">No hay avisos pendientes.</p>`}
+      </div>`;
+    }
+    function responderPeso(id, aprobar) {
+      const inp = document.getElementById('kgPrg-' + id);
+      const kg = inp ? String(inp.value || '').replace(',', '.') : '';
+      if (aprobar && !(parseFloat(kg) > 0)) return avisar('Escribe el peso que apruebas.', 'atencion');
+      document.querySelectorAll('[data-prg="' + id + '"] button').forEach(b => b.disabled = true);
+      GS().withSuccessHandler(res => {
+        if (!res || !res.success) { document.querySelectorAll('[data-prg="' + id + '"] button').forEach(b => b.disabled = false); return avisar((res && res.error) || 'No se pudo responder.', 'error'); }
+        if (progCoach) {
+          const p = progCoach.pendientes.find(x => x.id === id);
+          progCoach.pendientes = progCoach.pendientes.filter(x => x.id !== id);
+          if (p) progCoach.respondidas.unshift(Object.assign({}, p, res.progresion || {}, { alumno: p.alumno }));
+        }
+        mostrarToast((aprobar ? '✅ ' : '') + res.mensaje);
+        refrescarPesosCoach();
+      }).withFailureHandler(() => {
+        document.querySelectorAll('[data-prg="' + id + '"] button').forEach(b => b.disabled = false);
+        avisar('Sin conexión: vuelve a intentarlo.', 'atencion');
+      }).responderProgresion({ id, aprobar: !!aprobar, kg });
+    }
+    /**
+     * v24 · Ficha: series hechas por músculo esta semana (según lo que marcó el alumno) y los músculos
+     * de su rutina que todavía no entrenó.
+     */
+    function seriesHechasSemana() {
+      const actual = infoSemana(fechaLocalISO()).semanaISO;
+      const sem = (estadoGlobal.semanas || []).find(x => x && x.semanaISO === actual);
+      const rutina = estadoGlobal.rutinaActual || [];
+      const hechas = new Map();   // ejercicio de la rutina → series hechas
+      if (!sem) return hechas;
+      const porDia = {};
+      DIAS_SEMANA.forEach(d => {
+        const dn = normalizarDia(d), ejs = rutina.filter(r => normalizarDia(r.dia) === dn);
+        const bases = basesEjerciciosDia(ejs);
+        porDia[dn] = { ejs, bases };
+      });
+      const conteo = {};
+      (sem.registros || []).forEach(x => {
+        const dn = normalizarDia(x.dia), c = String(x.clave || '').split('|').pop(), i = c.indexOf('::');
+        if (i < 0 || String(x.valor) !== 'true') return;
+        const base = c.slice(0, i), campo = c.slice(i + 2), k = dn + '|' + base;
+        if (/^s\d+_ok$/.test(campo)) conteo[k] = (conteo[k] || 0) + 1;
+        else if (/^ok_d\d+$/.test(campo)) conteo[k + '|partes'] = (conteo[k + '|partes'] || 0) + 1;   // especiales: partes
+        else if (campo === 'ok') conteo[k + '|ok'] = 1;
+      });
+      Object.keys(porDia).forEach(dn => {
+        const { ejs, bases } = porDia[dn];
+        ejs.forEach((r, i) => {
+          const k = dn + '|' + bases[i], S = parseInt(r.serie, 10) || 1;
+          const tipo = typeof clasificarTipoSerie === 'function' ? clasificarTipoSerie(r.tipoEjercicio) : 'NORMAL';
+          let n = Math.floor(conteo[k] || 0);
+          if (/DROPSET|ASCENDING|PIRAMIDE/.test(tipo)) {
+            const P = String(r.repeticiones || '').split(/[-/,]+/).filter(Boolean).length || 3;
+            n = Math.min(S, Math.floor((conteo[k + '|partes'] || 0) / P));
+          }
+          if (!n && conteo[k + '|ok']) n = S;
+          if (n) hechas.set(r, n);
+        });
+      });
+      return hechas;
+    }
+    function htmlMusculosSemana(idAlumno) {
+      const rutina = estadoGlobal.rutinaActual || [];
+      if (!rutina.length) return '';
+      const hechas = seriesHechasSemana();
+      const sz = seriesPorZona([...hechas.keys()], r => hechas.get(r) || 0);
+      const plan = Object.keys(seriesPorZona(rutina));
+      const sinEntrenar = nombresZonas(plan.filter(z => !(sz[z] > 0) && ZONA_ES[z]));
+      const lista = Object.keys(sz).filter(z => ZONA_ES[z]).sort((a, b) => sz[b] - sz[a]);
+      const sexo = sexoDibujo(idAlumno);
+      return `<section class="bg-slate-900 border border-slate-800 rounded-2xl p-4" aria-labelledby="tMusculosSem">
+        <h4 id="tMusculosSem" class="text-sm font-extrabold text-white inline-flex items-center gap-2">${ico('activity', 'w-4 h-4 text-emerald-400')} Músculos de esta semana</h4>
+        <div class="flex items-start gap-4 mt-3">
+          ${svgMapaMuscular(intensidadesDe(sz, 12), sexo, 58, lista.length ? 'Series por músculo esta semana: ' + lista.map(z => ZONA_ES[z] + ' ' + sz[z]).join(', ') : 'Sin series esta semana')}
+          <div class="min-w-0 flex-1">
+            ${lista.length ? `<p class="text-[11px] font-black text-slate-400 uppercase tracking-wider mb-1.5">Series hechas</p>
+              <ul class="flex flex-wrap gap-1.5">${lista.map(z => `<li class="text-xs font-bold px-2 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-300">${ZONA_ES[z]} <b class="text-white">${sz[z]}</b></li>`).join('')}</ul>`
+              : `<p class="text-sm text-slate-400">Todavía no marcó series esta semana.</p>`}
+            ${sinEntrenar.length ? `<p class="text-[11px] font-black text-amber-300 uppercase tracking-wider mt-3 mb-1.5">Sin entrenar esta semana</p>
+              <p class="text-xs text-slate-300">${sinEntrenar.join(' · ')}</p>` : lista.length ? `<p class="text-xs text-emerald-300 mt-3 inline-flex items-center gap-1">${ico('circle-check', 'w-4 h-4')} Ya entrenó todos los músculos de su rutina.</p>` : ''}
+          </div>
+        </div>
+        <p class="text-[10px] text-slate-500 mt-2">Figura del cuerpo: MuscleMap (licencia MIT).</p>
+      </section>`;
+    }
+
+    /** Ficha del alumno: sus avisos pendientes y los últimos respondidos. */
+    function htmlPesosFicha(idAlumno) {
+      if (!progCoach) return '';
+      const pend = progCoach.pendientes.filter(p => p.idAlumno === idAlumno);
+      const resp = progCoach.respondidas.filter(p => p.idAlumno === idAlumno).slice(0, 5);
+      if (!pend.length && !resp.length) return '';
+      return `<section class="bg-slate-900 border border-slate-800 rounded-2xl p-4" aria-labelledby="tPesosFicha">
+        <h4 id="tPesosFicha" class="text-sm font-extrabold text-white inline-flex items-center gap-2">${ico('dumbbell', 'w-4 h-4 text-emerald-400')} Progresión de pesos${pend.length ? ` <span class="bg-emerald-500 text-slate-950 text-[11px] font-black px-2 py-0.5 rounded-full">${pend.length} por aprobar</span>` : ''}</h4>
+        ${pend.length ? `<ul class="space-y-2 mt-3">${pend.map(p => filaPeso(p, false)).join('')}</ul>` : ''}
+        ${resp.length ? `<p class="text-[11px] font-black text-slate-400 uppercase tracking-wider mt-4 mb-1.5">Últimos respondidos</p>
+          <ul class="divide-y divide-slate-800">${resp.map(p => `<li class="py-2 flex items-center justify-between gap-2 text-xs">
+            <span class="min-w-0"><b class="text-slate-200">${escHtml(p.ejercicio)}</b> <span class="text-slate-400">· ${escHtml(String(p.dia || '').toLowerCase())}</span></span>
+            <span class="shrink-0 font-bold ${p.estado === 'APROBADO' ? 'text-emerald-300' : 'text-slate-400'}">${p.estado === 'APROBADO' ? kgC(p.kgActual) + ' → ' + kgC(p.kgAprobado) + ' kg ✓' : 'Rechazado'}</span></li>`).join('')}</ul>` : ''}
+      </section>`;
     }
 
     function haceCuanto(iso) {
@@ -1581,6 +1802,7 @@
         </div>
         <p class="md:hidden text-sm text-slate-400 -mt-1">Hola, <strong class="text-white">${escHtml(primero)}</strong> · ${escHtml(fecha)}</p>
         ${kpis}
+        ${htmlPesosInicio()}
         <div class="flex flex-col gap-3 lg:grid lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] lg:gap-4 lg:items-start">
           ${atencion}
           <div class="contents lg:flex lg:flex-col lg:gap-3">
@@ -2088,6 +2310,8 @@
       return `
         <div class="grid grid-cols-2 2xl:grid-cols-4 gap-2.5">${kAdh}${kPeso}${kComp}${kFza}</div>
         <div class="grid md:grid-cols-2 gap-3 mt-3">${bloqueEntreno}${bloqueEval}</div>
+        <div class="mt-3">${htmlMusculosSemana(idAlumno)}</div>
+        <div class="mt-3" id="bloquePesosFicha" data-id="${escHtml(idAlumno)}">${htmlPesosFicha(idAlumno)}</div>
         <div class="mt-3" id="bloqueNotasCoach">${htmlNotasCoach(idAlumno, d)}</div>`;
     }
 

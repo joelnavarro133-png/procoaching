@@ -1020,7 +1020,8 @@
 
           // v22: S series × P partes, con el peso sugerido de cada parte (±20 %, redondeado a 2,5 kg)
           const P = caidasReps.length, S = cuantasSeries(r);
-          const lect = lectoresParte(campo => kp(idx, campo), diaNorm);
+          const apEsp = pesoAprobado(diaNorm, baseSinCopia(basesDia[idx]));   // v24
+          const lect = lectoresParte(campo => kp(idx, campo), diaNorm, apEsp ? apEsp.kg : 0, P);
           let filasDropHTML = '';
           for (let n = 1; n <= S; n++) {
             if (S > 1) filasDropHTML += `<p class="text-[11px] font-black uppercase tracking-wider text-slate-400 mt-2">Serie ${n} de ${S}</p>`;
@@ -1041,6 +1042,9 @@
                   ${sug && !pesoDrop ? `<span class="text-[11px] font-semibold text-slate-400">· sugerido <b class="text-slate-200">${escHtml(kgTxt(String(sug)))}</b></span>` : ''}
                 </div>
                 <div class="flex items-center gap-2">
+                  ${d === 1 && repsNum(repNum) > 0 ? `<input type="number" inputmode="numeric" min="0" max="99" value="${escHtml(leerProg(kp(idx, 'reps_d' + g)) || '')}" placeholder="${repsNum(repNum)}"
+                    aria-label="Repeticiones hechas en la parte 1${S > 1 ? ' de la serie ' + n : ''} (vacío = ${repsNum(repNum)})" onchange="guardarRepsSerie('${kp(idx, 'reps_d' + g)}', this.value)"
+                    class="w-12 p-1 bg-slate-900 border border-slate-700 rounded-lg text-white font-bold text-center text-xs placeholder:text-slate-400">` : ''}
                   <input type="text" inputmode="decimal" value="${escHtml(pesoDrop)}" placeholder="${sug ? escHtml(String(sug).replace('.', ',')) + ' kg' : 'kg'}" aria-label="Peso de la parte ${d}${S > 1 ? ' de la serie ' + n : ''}"
                     onchange="guardarCargaEjercicio('${dropLoadKey}', this.value); seleccionarDiaRutina(estadoGlobal.diaSeleccionado)"
                     class="w-20 p-1 bg-slate-900 border border-slate-700 rounded-lg text-emerald-400 font-bold text-center text-xs placeholder:text-slate-500">
@@ -1078,6 +1082,7 @@
               ${filaEspecs(r, segDescanso, 'Series')}
 
               <div class="space-y-2 mt-2 pt-3 border-t border-slate-800">
+                ${avisoAprobado(apEsp)}
                 <p class="text-xs text-slate-400 font-semibold">${ico('arrow-down', 'w-4 h-4')} Cada serie tiene ${caidasReps.length} partes seguidas. El peso sugerido se calcula desde la parte 1; anota el que usaste de verdad:</p>
                 ${filasDropHTML}
               </div>
@@ -1191,10 +1196,12 @@
       return { texto: 'Mismo peso', icono: 'equal', clase: 'bg-sky-500/15 text-sky-300 border-sky-500/40', color: 'text-sky-300' };
     }
     /** Lectores para sugeridoParte a partir de la función de claves del día. */
-    function lectoresParte(kpIdx, diaNorm) {
+    function lectoresParte(kpIdx, diaNorm, kgAprobado, P) {
+      // v24: si el coach aprobó un peso, es el punto de partida de la parte 1 (en vez del de la semana pasada)
+      const esParte1 = campo => { const m = /^carga_d(\d+)$/.exec(campo); return !!(m && P && (+m[1] - 1) % P === 0); };
       return {
         leer: campo => leerProg(kpIdx(campo)) || '',
-        pasada: campo => valorSemanaPasada(diaNorm, txtClave(kpIdx(campo))) || ''
+        pasada: campo => (kgAprobado && esParte1(campo)) ? String(kgAprobado) : (valorSemanaPasada(diaNorm, txtClave(kpIdx(campo))) || '')
       };
     }
     /** Último kg anotado en un ejercicio (esta semana) o el de la semana pasada. */
@@ -1238,6 +1245,8 @@
             <p class="text-lg font-black text-white leading-tight">${ejHechos} de ${ejerciciosDia.length} ejercicios</p>
             <p class="text-xs text-slate-400">${seriesHechas} de ${seriesTotal} series${actual >= 0 ? ' · quedan ~' + minutos + ' min' : ' · ¡día completo!'}</p>
           </div>
+          ${(() => { const sz = seriesPorZona(ejerciciosDia), zs = Object.keys(sz);   // v24: músculos del día
+            return zs.length ? `<div class="ml-auto shrink-0">${svgMapaMuscular(intensidadesDe(sz), sexoDibujo(esCoach() ? (estadoGlobal.checkinsCoach || {}).idAlumno : ''), 40, 'Músculos del día: ' + nombresZonas(zs).join(', '))}</div>` : ''; })()}
         </div>
         ${!soloLectura && actual >= 0 ? `<button type="button" onclick="abrirModoGuiado()" class="w-full mb-5 min-h-[52px] rounded-2xl bg-emerald-500 text-slate-950 font-extrabold text-base flex items-center justify-center gap-2 active:scale-[0.98] transition">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg>${seriesHechas ? 'Continuar en modo guiado' : 'Empezar en modo guiado'}</button>` : ''}`;
@@ -1300,6 +1309,7 @@
       for (let d = 1; d <= totalDrops; d++) { if (leerProg(base + '_d' + d) !== 'true') todas = false; }
       escribirProg(mainStorageKey, todas ? 'true' : 'false');
       seleccionarDiaRutina(estadoGlobal.diaSeleccionado);
+      if (!actual && todas) evaluarPorClave(mainStorageKey);   // v24
     }
         // ==================== FILA DE ESPECIFICACIONES ====================
     // Reemplaza los chips sueltos por una tabla compacta de 4 columnas.
@@ -1368,29 +1378,325 @@
     }
     const txtClave = c => String(c || '').split('|').pop();
 
+    // ==================== v24 · PROGRESIÓN CON APROBACIÓN DEL COACH ====================
+    // · Cada serie guarda las reps hechas solo si el alumno las cambia (vacío = hizo las programadas).
+    // · +3 reps en TODAS las series → la app pregunta si respetó el tempo y avisa al coach («puede subir»).
+    // · 3 sesiones seguidas sin llegar a las reps → aviso automático al coach («estancado», −10 %).
+    // · Lo que el coach aprueba es el peso sugerido hasta que el alumno entrena ese ejercicio con él.
+    const TIPOS_ESPECIALES = ['DROPSET', 'ASCENDING', 'PIRAMIDE'];
+    const baseSinCopia = b => String(b || '').split('~')[0];
+    /** Reps programadas: { min, max } (en las especiales, la parte 1). null si no son un número (tiempo, «al fallo»). */
+    function objetivoReps(r) {
+      const tipo = clasificarTipoSerie(r.tipoEjercicio);
+      const txt = String(r.repeticiones || '');
+      if (/seg|min|fallo|amrap|\d\s*s\b|"|'/i.test(txt)) return null;
+      if (TIPOS_ESPECIALES.includes(tipo)) {
+        const n = repsNum(fasesEspeciales(r, tipo)[0]);
+        return n > 0 ? { min: n, max: n, tipo, P: fasesEspeciales(r, tipo).length } : null;
+      }
+      const nums = (txt.match(/\d+/g) || []).map(Number).filter(n => n > 0 && n < 100);
+      return nums.length ? { min: Math.min(...nums), max: Math.max(...nums), tipo } : null;
+    }
+    /** Clave de las reps de la serie n (en las especiales, la parte 1 de esa serie). */
+    function claveReps(kpIdx, obj, n) {
+      return obj && TIPOS_ESPECIALES.includes(obj.tipo) ? kpIdx('reps_d' + indiceParte(n, 1, obj.P)) : kpIdx('s' + n + '_reps');
+    }
+    function clavePesoSerie(kpIdx, obj, n) {
+      return obj && TIPOS_ESPECIALES.includes(obj.tipo) ? kpIdx('carga_d' + indiceParte(n, 1, obj.P)) : kpIdx('s' + n + '_peso');
+    }
+    function claveOkSerie(kpIdx, obj, n) {
+      return obj && TIPOS_ESPECIALES.includes(obj.tipo) ? kpIdx('ok_d' + indiceParte(n, 1, obj.P)) : kpIdx('s' + n + '_ok');
+    }
+    /** Fecha (AAAA-MM-DD) del día diaNorm en la semana ISO «2026-W48». */
+    function fechaDiaSemana(semanaISO, diaNorm) {
+      const m = /^(\d{4})-W(\d{2})$/.exec(String(semanaISO || '')); if (!m) return '';
+      const DIA = 86400000, ene4 = Date.UTC(+m[1], 0, 4);
+      const lunes = ene4 - ((new Date(ene4).getUTCDay() + 6) % 7) * DIA + (+m[2] - 1) * 7 * DIA;
+      const i = DIAS_SEMANA.map(normalizarDia).indexOf(diaNorm);
+      return i < 0 ? '' : new Date(lunes + i * DIA).toISOString().slice(0, 10);
+    }
+    /** Sesiones pasadas de un ejercicio en ese día (de la más reciente a la más antigua): [{ fecha, valores: {campo: valor} }]. */
+    function sesionesPasadas(diaNorm, base) {
+      const sems = (estadoGlobal.semanas || []).slice().sort((a, b) => a.semanaISO < b.semanaISO ? 1 : -1);
+      const actual = infoSemana(fechaLocalISO()).semanaISO, out = [];
+      sems.forEach(s => {
+        if (!s || s.semanaISO >= actual) return;
+        const valores = {};
+        (s.registros || []).forEach(x => {
+          if (normalizarDia(x.dia) !== diaNorm) return;
+          const c = txtClave(x.clave), i = c.indexOf('::');
+          if (i > 0 && baseSinCopia(c.slice(0, i)) === base) valores[c.slice(i + 2)] = x.valor;
+        });
+        if (Object.keys(valores).length) {
+          const f = ((s.registros || []).find(x => normalizarDia(x.dia) === diaNorm && txtClave(x.clave) === '_SESION::fecha') || {}).valor;
+          out.push({ fecha: f || fechaDiaSemana(s.semanaISO, diaNorm), valores });
+        }
+      });
+      return out;
+    }
+    /**
+     * Peso que aprobó el coach para este ejercicio y día, si todavía no se entrenó con él:
+     * { kg, tipo: 'SUBIR'|'BAJAR' } o null.
+     */
+    function pesoAprobado(diaNorm, base) {
+      const pr = estadoGlobal.progresiones, b = baseSinCopia(base);
+      const a = pr && pr.aprobados && pr.aprobados[b + '|' + diaNorm];
+      if (!a || !(a.kg > 0)) return null;
+      const desde = String(a.fecha || '').slice(0, 10);
+      // ¿Ya entrenó ese ejercicio en una sesión de esa fecha o posterior? Entonces ya se usó.
+      const usado = sesionesPasadas(diaNorm, b).some(x => x.fecha >= desde && Object.keys(x.valores).some(k => /_peso$|^carga_d\d+$/.test(k)));
+      if (usado) return null;
+      if (fechaLocalISO() >= desde) {
+        const p = estadoGlobal.progLocal && estadoGlobal.progLocal.datos;
+        const fHoy = p && p[diaNorm + '|_SESION::fecha'];
+        if (fHoy && fHoy >= desde && fHoy < fechaLocalISO()) {
+          if (Object.keys(p).some(k => k.indexOf(diaNorm + '|' + b) === 0 && /_peso$|carga_d\d+$/.test(k))) return null;
+        }
+      }
+      return { kg: a.kg, tipo: a.tipo };
+    }
+    const kgComa = v => String(Math.round(Number(v) * 100) / 100).replace('.', ',');
+    function avisoAprobado(ap) {
+      if (!ap) return '';
+      const sube = ap.tipo !== 'BAJAR';
+      return `<div class="flex items-center gap-2 rounded-xl border px-3 py-2 mb-2 ${sube ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-300' : 'bg-sky-500/10 border-sky-500/40 text-sky-300'}" role="note">
+        ${ico(sube ? 'trending-up' : 'trending-down', 'w-5 h-5 shrink-0')}
+        <p class="text-xs font-bold leading-snug">Tu coach ${sube ? 'subió' : 'ajustó'} el peso a <span class="text-white">${kgComa(ap.kg)} kg</span>${sube ? ' ¡Bien hecho!' : ' para que vuelvas a progresar.'}</p></div>`;
+    }
+    const clavesAvisoPrg = () => 'pc_prg_avisos_' + ((estadoGlobal.user && estadoGlobal.user.id) || '');
+    function yaAvisado(clave) { try { return !!JSON.parse(localStorage.getItem(clavesAvisoPrg()) || '{}')[clave]; } catch (e) { return false; } }
+    function marcarAvisado(clave) {
+      try {
+        const m = JSON.parse(localStorage.getItem(clavesAvisoPrg()) || '{}'); m[clave] = Date.now();
+        Object.keys(m).forEach(k => { if (Date.now() - m[k] > 60 * 86400000) delete m[k]; });   // se limpia solo
+        localStorage.setItem(clavesAvisoPrg(), JSON.stringify(m));
+      } catch (e) {}
+    }
+    /** Serie por serie: { kg, reps, ok } de hoy (reps vacías = las programadas). */
+    function seriesDeHoy(r, kpIdx, obj) {
+      const S = cuantasSeries(r), out = [];
+      for (let n = 1; n <= S; n++) {
+        const reps = parseInt(leerProg(claveReps(kpIdx, obj, n)), 10);
+        out.push({ kg: numKg(leerProg(clavePesoSerie(kpIdx, obj, n))), reps: reps > 0 ? reps : obj.max, ok: leerProg(claveOkSerie(kpIdx, obj, n)) === 'true' });
+      }
+      return out;
+    }
+    /** ¿Faltaron reps en esa sesión pasada? (alguna serie con menos del mínimo programado). */
+    function sesionCorta(valores, obj) {
+      return Object.keys(valores).some(k => /^s\d+_reps$|^reps_d\d+$/.test(k) && parseInt(valores[k], 10) > 0 && parseInt(valores[k], 10) < obj.min);
+    }
+    /**
+     * Se llama cuando el alumno termina un ejercicio (modo normal o guiado).
+     * kpIdx(campo) → clave del progreso de ese ejercicio. base sin el «~2» de los repetidos.
+     */
+    function evaluarProgresion(r, kpIdx, diaNorm, base) {
+      try {
+        if (!estadoGlobal.user || estadoGlobal.user.rol !== 'ALUMNO') return;
+        if (estadoGlobal.progLocal && estadoGlobal.progLocal.soloLectura) return;
+        const obj = objetivoReps(r); if (!obj) return;
+        const b = baseSinCopia(base), series = seriesDeHoy(r, kpIdx, obj);
+        if (!series.length || !series.every(x => x.ok)) return;
+        const kg = Math.max(...series.map(x => x.kg));
+        if (!(kg > 0)) return;
+        const semana = infoSemana(fechaLocalISO()).semanaISO;
+        const pend = (estadoGlobal.progresiones && estadoGlobal.progresiones.pendientes) || [];
+        // «Puede subir»: +3 reps en todas las series
+        if (series.every(x => x.reps >= obj.max + 3)) {
+          const clave = semana + '|' + diaNorm + '|' + b + '|SUBIR';
+          if (yaAvisado(clave)) return;
+          return preguntarSubida({ r, b, diaNorm, kg, obj, series, clave });
+        }
+        // «Estancado»: hoy faltaron reps y también en las 2 sesiones anteriores
+        if (!series.some(x => x.reps < obj.min)) return;
+        const pasadas = sesionesPasadas(diaNorm, b).slice(0, 2);
+        if (pasadas.length < 2 || !pasadas.every(x => sesionCorta(x.valores, obj))) return;
+        const clave = semana + '|' + diaNorm + '|' + b + '|BAJAR';
+        if (yaAvisado(clave) || pend.includes(b + '|' + diaNorm)) return;
+        marcarAvisado(clave);
+        enviarAvisoProgresion({ base: b, ejercicio: r.ejercicio, dia: diaNorm, tipo: 'BAJAR', kgActual: String(kg),
+          detalle: '3 sesiones sin llegar a ' + obj.min + ' reps (hoy: ' + series.map(x => x.reps).join(', ') + ')' }, true);
+      } catch (e) { console.warn('progresión', e); }
+    }
+    function enviarAvisoProgresion(datos, silencioso) {
+      GS().withSuccessHandler(res => {
+        if (!res || !res.success) { if (!silencioso) avisar((res && res.error) || 'No se pudo enviar el aviso.', 'error'); return; }
+        const pr = estadoGlobal.progresiones = estadoGlobal.progresiones || { aprobados: {}, pendientes: [] };
+        pr.pendientes = (pr.pendientes || []).concat([datos.base + '|' + datos.dia]);
+        mostrarToast(datos.tipo === 'SUBIR' ? '📨 ' + res.mensaje : '📨 Avisamos a tu coach para ajustar el peso de ' + String(datos.ejercicio || '').toLowerCase() + '.');
+      }).withFailureHandler(() => { if (!silencioso) avisar('Sin conexión: vuelve a intentarlo cuando tengas internet.', 'atencion'); }).avisarProgresion(datos);
+    }
+    /** Ventana «¡Puedes con más peso!»: el alumno confirma que respetó el tempo. */
+    function preguntarSubida(ctx) {
+      cerrarPreguntaSubida();
+      window.__prgCtx = ctx;
+      const r = ctx.r, tempo = tieneTempo(r) ? `${r.excentrica || 0}-${r.pausaExcentrica || 0}-${r.concentrica || 0}-${r.pausaConcentrica || 0}` : '';
+      const reps = ctx.series.map(x => x.reps);
+      const txtReps = reps.length > 1 ? reps.slice(0, -1).join(', ') + ' y ' + reps[reps.length - 1] : String(reps[0]);
+      const el = document.createElement('div');
+      el.id = 'modalSubida';
+      el.className = 'fixed inset-0 z-[95] bg-slate-950/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-3';
+      el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-labelledby', 'tituloSubida');
+      el.innerHTML = `
+        <div class="w-full max-w-md bg-slate-900 border border-emerald-500/40 rounded-3xl p-5 shadow-2xl">
+          <div class="flex items-center gap-3 mb-3"><span class="w-12 h-12 rounded-2xl bg-emerald-500/15 text-emerald-300 flex items-center justify-center shrink-0">${ico('trending-up', 'w-7 h-7')}</span>
+            <div><h3 id="tituloSubida" class="text-lg font-black text-white leading-tight">¡Puedes con más peso!</h3>
+            <p class="text-xs text-slate-400">${escHtml(r.ejercicio)}</p></div></div>
+          <p class="text-sm text-slate-200 leading-relaxed">Hiciste <b class="text-white">${txtReps}</b> repeticiones de ${ctx.obj.max === ctx.obj.min ? ctx.obj.max : ctx.obj.min + '-' + ctx.obj.max} con <b class="text-white">${kgComa(ctx.kg)} kg</b>.</p>
+          <p class="text-sm text-slate-200 leading-relaxed mt-2">¿Respetaste el tempo${tempo ? ' <b class="text-amber-300">' + tempo + '</b>' : ''} en todas las repeticiones?</p>
+          <div class="grid gap-2 mt-4">
+            <button type="button" onclick="confirmarSubida()" class="w-full min-h-[52px] rounded-2xl bg-emerald-500 text-slate-950 font-extrabold inline-flex items-center justify-center gap-2">${ico('send', 'w-5 h-5')} Sí, avisar a mi coach</button>
+            <button type="button" onclick="descartarSubida()" class="w-full min-h-[48px] rounded-2xl bg-slate-800 border border-slate-700 text-slate-200 font-bold">No, mantengo el peso</button>
+          </div>
+          <p class="text-[11px] text-slate-400 mt-3 text-center">Tu coach revisa el aviso y, si lo aprueba, verás el nuevo peso en tu rutina.</p>
+        </div>`;
+      document.body.appendChild(el);
+      setTimeout(() => { const b = el.querySelector('button'); if (b) b.focus(); }, 50);
+      if (typeof guiado !== 'undefined' && guiado && vozPermite('completa')) hablar('¡Puedes con más peso! ¿Respetaste el tempo?');
+    }
+    function cerrarPreguntaSubida() { const m = document.getElementById('modalSubida'); if (m) m.remove(); }
+    function confirmarSubida() {
+      const c = window.__prgCtx; cerrarPreguntaSubida(); if (!c) return;
+      marcarAvisado(c.clave);
+      enviarAvisoProgresion({ base: c.b, ejercicio: c.r.ejercicio, dia: c.diaNorm, tipo: 'SUBIR', kgActual: String(c.kg),
+        detalle: c.series.map(x => x.reps).join(', ') + ' reps de ' + (c.obj.max === c.obj.min ? c.obj.max : c.obj.min + '-' + c.obj.max) + ' · tempo respetado' });
+    }
+    function descartarSubida() { const c = window.__prgCtx; cerrarPreguntaSubida(); if (c) marcarAvisado(c.clave); }
+    // ==================== v24 · CALENTAMIENTO (series de aproximación) ====================
+    // La app lo propone en ejercicios con barra o máquina de 40 kg o más; el coach lo activa o lo quita por ejercicio
+    // (opciones.cal = 'si' | 'no'). No cuenta como serie de trabajo ni para los récords.
+    const usaBarra = r => /barbell|trap bar|barra/i.test(String(r.equipo || '')) && !/smith/i.test(String(r.equipo || ''));
+    const equipoCargado = r => /barbell|trap bar|smith|leverage|machine|sled|cable|barra|m[aá]quina|polea/i.test(String(r.equipo || ''));
+    /** Peso de trabajo de referencia: lo aprobado por el coach, lo anotado hoy o lo de la semana pasada. */
+    function pesoTrabajo(r, diaNorm, base, kpIdx) {
+      const ap = pesoAprobado(diaNorm, base); if (ap) return ap.kg;
+      const obj = objetivoReps(r);
+      const k1 = clavePesoSerie(kpIdx, obj || { tipo: clasificarTipoSerie(r.tipoEjercicio), P: fasesEspeciales(r, clasificarTipoSerie(r.tipoEjercicio)).length }, 1);
+      return numKg(leerProg(k1)) || numKg(valorSemanaPasada(diaNorm, txtClave(k1))) || numKg(valorSemanaPasada(diaNorm, txtClave(kpIdx('carga'))));
+    }
+    /** [{ kg, reps }] o [] si no corresponde. */
+    function seriesCalentamiento(r, diaNorm, base, kpIdx) {
+      const opt = (r.opciones || {}).cal;
+      if (opt === 'no') return [];
+      const kg = pesoTrabajo(r, diaNorm, base, kpIdx);
+      if (!(kg > 0)) return [];
+      if (opt !== 'si' && !(equipoCargado(r) && kg >= 40)) return [];
+      const abajo = x => Math.max(2.5, Math.floor(x / 2.5) * 2.5);
+      const lista = [];
+      if (kg > 100 && usaBarra(r)) lista.push({ kg: 20, reps: 10, barra: true });
+      [[0.5, 8], [0.7, 5], [0.85, 3]].forEach(([f, reps]) => {
+        const v = abajo(kg * f);
+        if (v < kg && !lista.some(x => x.kg === v)) lista.push({ kg: v, reps });
+      });
+      return lista;
+    }
+    function lineaCalentamiento(r, diaNorm, base, kp, idx) {
+      if (leerProg(kp(idx, 'ok')) === 'true') return '';
+      const cal = seriesCalentamiento(r, diaNorm, base, campo => kp(idx, campo));
+      if (!cal.length) return '';
+      return `<p class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-amber-200/90 bg-amber-500/10 border border-amber-500/30 rounded-xl px-3 py-2 mb-2">
+        ${ico('flame', 'w-4 h-4 text-amber-300')} <b class="text-amber-300">Calentamiento:</b> ${cal.map(x => (x.barra ? 'barra ' : '') + kgComa(x.kg) + '×' + x.reps).join(' · ')}
+        <span class="text-[11px] text-slate-400">(no cuenta como serie)</span></p>`;
+    }
+    const claveCal = () => 'pc_cal_' + ((estadoGlobal.user && estadoGlobal.user.id) || '');
+    function calentamientoHecho(diaNorm, base) {
+      try { return !!JSON.parse(localStorage.getItem(claveCal()) || '{}')[infoSemana(fechaLocalISO()).semanaISO + '|' + diaNorm + '|' + base]; } catch (e) { return false; }
+    }
+    function marcarCalentamiento(diaNorm, base) {
+      try {
+        const m = JSON.parse(localStorage.getItem(claveCal()) || '{}'), sem = infoSemana(fechaLocalISO()).semanaISO;
+        Object.keys(m).forEach(k => { if (k.split('|')[0] !== sem) delete m[k]; });
+        m[sem + '|' + diaNorm + '|' + base] = 1;
+        localStorage.setItem(claveCal(), JSON.stringify(m));
+      } catch (e) {}
+    }
+
+    // ==================== v24 · CALCULADORA DE DISCOS (modo normal) ====================
+    const DISCOS = [25, 20, 15, 10, 5, 2.5, 1.25];
+    function calcularDiscos(total, barra) {
+      let lado = Math.round((total - barra) / 2 * 100) / 100;
+      if (!(lado >= 0)) return null;
+      const usados = [];
+      DISCOS.forEach(d => { while (lado + 1e-9 >= d) { usados.push(d); lado = Math.round((lado - d) * 100) / 100; } });
+      return { usados, sobra: lado, real: barra + 2 * usados.reduce((a, b) => a + b, 0) };
+    }
+    function abrirDiscos(kg, equipo, barraElegida) {
+      const total = numKg(kg);
+      if (!total) return mostrarToast('Escribe primero el peso de la serie.');
+      const barra = barraElegida || (/ez/i.test(String(equipo || '')) ? 10 : 20);
+      const r = calcularDiscos(total, barra);
+      document.getElementById('modalDiscos') && document.getElementById('modalDiscos').remove();
+      const COL = { 25: '#ef4444', 20: '#3b82f6', 15: '#eab308', 10: '#22c55e', 5: '#f8fafc', 2.5: '#64748b', 1.25: '#94a3b8' };
+      const ALTO = { 25: 96, 20: 96, 15: 88, 10: 76, 5: 60, 2.5: 48, 1.25: 40 };
+      const dibujo = r && r.usados.length ? `<div class="flex items-center justify-center gap-[3px] py-3" aria-hidden="true">
+          <span class="w-10 h-2.5 rounded-l bg-slate-400"></span>
+          ${r.usados.map(d => `<span class="rounded-sm border border-black/30" style="width:${d >= 10 ? 14 : 10}px;height:${ALTO[d]}px;background:${COL[d]}"></span>`).join('')}
+          <span class="w-3 h-4 bg-slate-500 rounded-r"></span></div>` : '';
+      const el = document.createElement('div');
+      el.id = 'modalDiscos';
+      el.className = 'fixed inset-0 z-[95] bg-slate-950/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-3';
+      el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-labelledby', 'tituloDiscos');
+      el.onclick = e => { if (e.target === el) el.remove(); };
+      const grupos = {}; (r ? r.usados : []).forEach(d => grupos[d] = (grupos[d] || 0) + 1);
+      el.innerHTML = `
+        <div class="w-full max-w-sm bg-slate-900 border border-slate-700 rounded-3xl p-5 shadow-2xl">
+          <div class="flex items-start justify-between gap-3">
+            <div><p class="text-[11px] font-black text-slate-400 tracking-wider uppercase">Discos por lado</p>
+            <h3 id="tituloDiscos" class="text-2xl font-black text-white">${kgComa(total)} kg</h3></div>
+            <button type="button" onclick="document.getElementById('modalDiscos').remove()" aria-label="Cerrar" class="w-11 h-11 rounded-xl bg-slate-800 text-slate-200 flex items-center justify-center">${ico('x', 'w-5 h-5')}</button>
+          </div>
+          ${!r ? `<p class="text-sm text-amber-300 mt-3">El peso es menor que la barra (${barra} kg).</p>` : `
+            ${dibujo}
+            <p class="text-base text-white font-bold text-center">Barra ${barra}${Object.keys(grupos).length ? ' + ' + Object.keys(grupos).sort((a, b) => b - a).map(d => (grupos[d] > 1 ? grupos[d] + '×' : '') + kgComa(d)).join(' + ') + ' por lado' : ' sola'}</p>
+            ${r.sobra > 0 ? `<p class="text-xs text-amber-300 text-center mt-1">No sale exacto con discos estándar: lo más cercano es ${kgComa(r.real)} kg.</p>` : ''}`}
+          <p class="text-[11px] font-black text-slate-400 tracking-wider uppercase mt-4 mb-1.5">Barra</p>
+          <div class="grid grid-cols-3 gap-2">${[20, 15, 10].map(b => `<button type="button" onclick="abrirDiscos('${total}', '${escHtml(equipo || '')}', ${b})" aria-pressed="${b === barra}"
+            class="min-h-[44px] rounded-xl font-extrabold text-sm border ${b === barra ? 'bg-emerald-500 text-slate-950 border-emerald-400' : 'bg-slate-800 text-slate-200 border-slate-700'}">${b} kg</button>`).join('')}</div>
+          <p class="text-[11px] text-slate-400 mt-3">Discos estándar: 25, 20, 15, 10, 5, 2,5 y 1,25 kg.</p>
+        </div>`;
+      document.body.appendChild(el);
+    }
+
+    /** Campo de reps (modo normal): vacío = las programadas. */
+    function guardarRepsSerie(clave, valor, idx) {
+      const v = String(valor || '').replace(/\D/g, '').slice(0, 3);
+      escribirProg(clave, v);
+    }
+
     /** Tabla de series: solo el peso de cada serie y la referencia de la semana pasada. */
     function tablaSeries(r, idx, kp, diaNorm) {
       const total = cuantasSeries(r);
       const base = kp(idx, 'carga');
       const viejoHoy = leerProg(base);                                   // registro de esta semana en formato antiguo
       const viejoAntes = valorSemanaPasada(diaNorm, txtClave(base));     // registro general de la semana pasada
+      // v24: reps hechas, peso aprobado por el coach, calentamiento y discos
+      const obj = objetivoReps(r), baseEj = baseSinCopia(base.split('|')[1].split('::')[0]);
+      const ap = pesoAprobado(diaNorm, baseEj);
+      const conBarra = usaBarra(r);
       let filas = '', hayRefSerie = false;
       for (let n = 1; n <= total; n++) {
-        const kPeso = kp(idx, 's' + n + '_peso'), kOk = kp(idx, 's' + n + '_ok');
+        const kPeso = kp(idx, 's' + n + '_peso'), kOk = kp(idx, 's' + n + '_ok'), kReps = kp(idx, 's' + n + '_reps');
         const peso = leerProg(kPeso), hecha = leerProg(kOk) === 'true';
         const antP = valorSemanaPasada(diaNorm, txtClave(kPeso));
         if (antP) hayRefSerie = true;
+        const ph = ap ? String(ap.kg) : antP;
+        const reps = leerProg(kReps) || '';
         filas += `
           <div class="rounded-xl border p-2 ${hecha ? 'bg-emerald-500/10 border-emerald-500/40' : 'bg-slate-950 border-slate-800'}">
-            <div class="grid grid-cols-[1.6rem_1fr_2.25rem] items-center gap-1.5">
+            <div class="grid ${obj ? 'grid-cols-[1.6rem_1fr_3.6rem_2.25rem]' : 'grid-cols-[1.6rem_1fr_2.25rem]'} items-center gap-1.5">
               <span class="text-xs font-black ${hecha ? 'text-emerald-400' : 'text-slate-400'}">S${n}</span>
               <div class="relative">
-                <input type="number" inputmode="decimal" step="0.5" value="${escHtml(peso)}" placeholder="${antP ? escHtml(antP) : ''}"
+                <input type="number" inputmode="decimal" step="0.5" value="${escHtml(peso)}" placeholder="${ph ? escHtml(ph) : ''}" aria-label="Peso de la serie ${n}"
                   onchange="guardarCargaEjercicio('${kPeso}', this.value)"
-                  class="w-full p-2 pr-8 bg-slate-900 border border-slate-700 rounded-lg text-emerald-400 font-bold text-center text-sm">
-                <span class="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] text-slate-400 font-bold pointer-events-none">kg</span>
+                  class="w-full p-2 ${conBarra ? 'pr-14' : 'pr-8'} bg-slate-900 border ${ap && !peso ? 'border-emerald-500/60' : 'border-slate-700'} rounded-lg text-emerald-400 font-bold text-center text-sm">
+                <span class="absolute ${conBarra ? 'right-8' : 'right-2.5'} top-1/2 -translate-y-1/2 text-[11px] text-slate-400 font-bold pointer-events-none">kg</span>
+                ${conBarra ? `<button type="button" onclick="abrirDiscos(this.closest('.relative').querySelector('input').value || this.closest('.relative').querySelector('input').placeholder, '${escHtml(r.equipo || '')}')" aria-label="Ver qué discos poner"
+                  class="absolute right-1 top-1/2 -translate-y-1/2 w-7 h-7 rounded-md text-slate-300 hover:text-emerald-300 flex items-center justify-center">${ico('disc', 'w-4 h-4')}</button>` : ''}
               </div>
-              <button type="button" onclick="alternarSerie('${kOk}', ${idx}, ${total})" title="Serie hecha"
+              ${obj ? `<div class="relative"><input type="number" inputmode="numeric" min="0" max="99" value="${escHtml(reps)}" placeholder="${obj.max}" aria-label="Repeticiones hechas en la serie ${n} (vacío = ${obj.max})"
+                  onchange="guardarRepsSerie('${kReps}', this.value, ${idx})"
+                  class="w-full p-2 pr-6 bg-slate-900 border border-slate-700 rounded-lg ${reps && +reps >= obj.max + 3 ? 'text-emerald-300' : reps && +reps < obj.min ? 'text-amber-300' : 'text-white'} font-bold text-center text-sm placeholder:text-slate-400">
+                <span class="absolute right-1.5 top-1/2 -translate-y-1/2 text-[10px] text-slate-400 font-bold pointer-events-none">rep</span></div>` : ''}
+              <button type="button" onclick="alternarSerie('${kOk}', ${idx}, ${total})" title="Serie hecha" aria-label="Marcar la serie ${n} como hecha"
                 class="w-9 h-9 rounded-lg flex items-center justify-center font-bold transition ${hecha ? 'bg-emerald-500 text-slate-950' : 'bg-slate-900 border border-slate-700 text-slate-400'}">✓</button>
             </div>
             ${antP ? `<p class="text-[11px] text-slate-400 mt-1 pl-[1.9rem]">Semana pasada: <span class="text-slate-400 font-semibold">${escHtml(antP)} kg</span></p>` : ''}
@@ -1402,8 +1708,10 @@
         <div class="pt-3 border-t border-slate-800/80">
           <div class="flex items-center justify-between mb-2">
             <span class="text-xs font-bold text-slate-400 uppercase tracking-wide">${ico('scale', 'w-4 h-4')} Registra cada serie</span>
-            <span class="text-[11px] text-slate-400">peso en kg</span>
+            <span class="text-[11px] text-slate-400">${obj ? 'peso · reps hechas' : 'peso en kg'}</span>
           </div>
+          ${avisoAprobado(ap)}
+          ${lineaCalentamiento(r, diaNorm, baseEj, kp, idx)}
           ${refGeneral}
           <div class="space-y-1.5 pr-14 sm:pr-16">${filas}</div>
           ${viejoHoy ? `<p class="text-[11px] text-amber-400/80 mt-2">Registro anterior de este ejercicio: ${escHtml(viejoHoy)}</p>` : ''}
@@ -1412,13 +1720,28 @@
 
     /** Marca una serie y actualiza el ✓ del ejercicio (hecho = todas las series marcadas). */
     function alternarSerie(kOk, idx, total) {
-      escribirProg(kOk, leerProg(kOk) === 'true' ? 'false' : 'true');
+      const marcar = leerProg(kOk) !== 'true';
+      escribirProg(kOk, marcar ? 'true' : 'false');
       const partes = kOk.split('::');
       const prefijo = partes[0] + '::s';
+      // v24: si el coach aprobó un peso y el alumno no escribió otro, la serie queda con ese peso
+      if (marcar) {
+        const kPeso = kOk.replace(/_ok$/, '_peso'), ap = pesoAprobado(partes[0].split('|')[0], baseSinCopia(partes[0].split('|')[1]));
+        if (ap && !leerProg(kPeso)) escribirProg(kPeso, String(ap.kg));
+      }
       let hechas = 0;
       for (let n = 1; n <= total; n++) if (leerProg(prefijo + n + '_ok') === 'true') hechas++;
       escribirProg(partes[0] + '::ok', hechas >= total ? 'true' : 'false');
       seleccionarDiaRutina(estadoGlobal.diaSeleccionado);
+      if (marcar && hechas >= total) evaluarPorClave(kOk);
+    }
+    /** v24: ubica el ejercicio de una clave «DIA|BASE::campo» y evalúa su progresión. */
+    function evaluarPorClave(clave) {
+      const diaNorm = clave.split('|')[0], base = clave.split('|')[1].split('::')[0];
+      const ejs = (estadoGlobal.rutinaActual || []).filter(x => normalizarDia(x.dia) === diaNorm);
+      const bases = basesEjerciciosDia(ejs), i = bases.indexOf(base);
+      if (i < 0) return;
+      setTimeout(() => evaluarProgresion(ejs[i], campo => diaNorm + '|' + base + '::' + campo, diaNorm, base), 250);
     }
     
     function guardarCargaEjercicio(loadStorageKey, valor) {
@@ -2961,7 +3284,7 @@ function calcularComposicionAutomatica() {
             if (n > cuantasSeries(it.data)) return;
             const ultimo = its.slice(pos + 1).every(o => n > cuantasSeries(o.data));
             pasos.push({ bi, it, tipo: 'serie', n, total: cuantasSeries(it.data), reps: it.data.repeticiones,
-              kPeso: kp(it.idx, 's' + n + '_peso'), kOk: kp(it.idx, 's' + n + '_ok'), kMain: kp(it.idx, 'ok'),
+              kPeso: kp(it.idx, 's' + n + '_peso'), kOk: kp(it.idx, 's' + n + '_ok'), kMain: kp(it.idx, 'ok'), kReps: kp(it.idx, 's' + n + '_reps'),
               descanso: ultimo ? descGrupo : 0, grupo: { sub: b.subtipo, pos: pos + 1, de: its.length } });
           });
         } else if (b.tipo === 'DROPSET' || b.tipo === 'ASCENDING' || b.tipo === 'PIRAMIDE') {
@@ -2969,11 +3292,12 @@ function calcularComposicionAutomatica() {
           for (let n = 1; n <= S; n++) fases.forEach((rep, d) => pasos.push({ bi, it, tipo: 'fase', especial: b.tipo, partes: fases,
             serie: n, series: S, n: d + 1, total: P, reps: rep,
             kPeso: kp(it.idx, 'carga_d' + indiceParte(n, d + 1, P)), kOk: kp(it.idx, 'ok_d' + indiceParte(n, d + 1, P)), kMain: kp(it.idx, 'ok'),
+            kReps: d === 0 ? kp(it.idx, 'reps_d' + indiceParte(n, 1, P)) : '',   // v24: reps solo en la parte 1
             descanso: d === P - 1 ? (desc(it.data) || 90) : 0 }));
         } else {
           const it = b.item, t = cuantasSeries(it.data);
           for (let n = 1; n <= t; n++) pasos.push({ bi, it, tipo: 'serie', n, total: t, reps: it.data.repeticiones,
-            kPeso: kp(it.idx, 's' + n + '_peso'), kOk: kp(it.idx, 's' + n + '_ok'), kMain: kp(it.idx, 'ok'), descanso: desc(it.data) });
+            kPeso: kp(it.idx, 's' + n + '_peso'), kOk: kp(it.idx, 's' + n + '_ok'), kMain: kp(it.idx, 'ok'), kReps: kp(it.idx, 's' + n + '_reps'), descanso: desc(it.data) });
         }
       });
       return { pasos, bloques, kp, diaNorm };
@@ -2994,7 +3318,7 @@ function calcularComposicionAutomatica() {
       guiado = Object.assign(datos, { dia, i: 0, vista: 'serie', inicio: Date.now(), reloj: null, wake: null, siguiente: -1,
         vozUltimoIt: null, vozUltimoBi: -1, vozPrefijo: '', vozTrasDescanso: false, voz10: false, voz3: false, vozRecords: {} });
       const primero = datos.pasos.findIndex(x => !pasoHecho(x));
-      if (primero < 0) guiado.vista = 'fin'; else guiado.i = primero;
+      if (primero < 0) guiado.vista = 'fin'; else { guiado.i = primero; quizaCalentar(); }
       document.getElementById('modalGuiado').classList.remove('hidden');
       document.documentElement.style.overflow = 'hidden';
       prepararAudio();
@@ -3002,9 +3326,9 @@ function calcularComposicionAutomatica() {
       try { if (navigator.wakeLock) guiado.wake = await navigator.wakeLock.request('screen'); } catch (e) {}   // pantalla encendida
       renderGuiado();
       // v21 · voz: momento 1 (resumen del día) + momentos 2-3 de la primera serie pendiente
-      if (guiado && guiado.vista === 'serie') {
+      if (guiado && (guiado.vista === 'serie' || guiado.vista === 'calentar')) {
         const intro = `Vamos con ${nombreVoz(dia)}. ${plural(datos.bloques.length, 'ejercicio', 'ejercicios')}, ${plural(datos.pasos.length, 'serie', 'series')}.`;
-        hablar(intro + ' ' + textoPasoVoz(guiado.i));
+        hablar(intro + ' ' + (guiado.vista === 'calentar' ? textoCalentamientoVoz(true) : textoPasoVoz(guiado.i)));
       }
       if (vozLS.leer(VOZ_CLAVE_AVISO) !== '1' && vozDisponible()) {
         vozLS.guardar(VOZ_CLAVE_AVISO, '1');
@@ -3052,8 +3376,9 @@ function calcularComposicionAutomatica() {
       if (!guiado) return;
       detenerGuiaTempo();
       if (j < 0 || j >= guiado.pasos.length) { guiado.vista = 'fin'; detenerCronometro(); }
-      else { guiado.i = j; guiado.vista = 'serie'; }
+      else { guiado.i = j; guiado.vista = 'serie'; quizaCalentar(); }
       renderGuiado();
+      if (guiado.vista === 'calentar') { hablar(textoCalentamientoVoz(true)); return; }   // v24
       if (guiado.vista !== 'serie') return;
       // v21 · voz: momento 7 «¡A trabajar!» tras el descanso, o momentos 2-3 al cambiar de serie
       const prefijo = guiado.vozPrefijo; guiado.vozPrefijo = '';
@@ -3113,10 +3438,14 @@ function calcularComposicionAutomatica() {
       document.getElementById('tempoRep').textContent = 'Repetición ' + (Math.floor(e / ciclo) + 1);
     }
 
+    /** v24: base del ejercicio de un paso (sin el «~2») y peso aprobado por el coach para él. */
+    const basePaso = p => baseSinCopia(p.kMain.split('|')[1].split('::')[0]);
+    const aprobadoPaso = p => pesoAprobado(guiado.diaNorm, basePaso(p));
     /** v22: peso sugerido de una parte de serie especial en el modo guiado (número o 0). */
     function sugeridoPasoFase(p) {
       const kpIdx = campo => p.kMain.replace(/::ok$/, '::' + campo);
-      const l = lectoresParte(kpIdx, guiado.diaNorm);
+      const ap = aprobadoPaso(p);
+      const l = lectoresParte(kpIdx, guiado.diaNorm, ap ? ap.kg : 0, p.partes ? p.partes.length : 0);
       return sugeridoParte(p.especial, p.partes, p.serie, p.n, l.leer, l.pasada);
     }
     function pesoSugeridoGuiado(p) {
@@ -3124,7 +3453,8 @@ function calcularComposicionAutomatica() {
       if (p.tipo === 'fase') return kgActual || (sugeridoPasoFase(p) ? String(sugeridoPasoFase(p)) : '');
       const anterior = guiado.pasos.filter(x => x.it === p.it && x.n < p.n).map(x => leerProg(x.kPeso)).filter(Boolean).pop() || '';
       const pasada = valorSemanaPasada(guiado.diaNorm, txtClave(p.kPeso)) || '';
-      return kgActual || anterior || pasada;
+      const ap = aprobadoPaso(p);   // v24
+      return kgActual || anterior || (ap ? String(ap.kg) : '') || pasada;
     }
     /** Momentos 2 y 3: «Press de banca plano. Serie 3 de 4: 82,5 kilos, 8 repeticiones.» */
     function textoPasoVoz(j) {
@@ -3138,6 +3468,8 @@ function calcularComposicionAutomatica() {
       }
       const especial = p.tipo === 'fase' && p.n === 1 && p.serie === 1 ? ({ DROPSET: 'drop set', ASCENDING: 'ascendente', PIRAMIDE: 'pirámide' })[p.especial] : '';
       if (!nombreDicho && (p.it !== g.vozUltimoIt || p.grupo)) partes.push(nombreVoz(p.it.data.ejercicio) + (especial ? ', ' + especial : '') + '.');
+      const apV = g.pasos.findIndex(x => x.it === p.it) === j ? aprobadoPaso(p) : null;   // v24
+      if (apV) partes.push(apV.tipo === 'BAJAR' ? 'Tu coach ajustó el peso.' : 'Tu coach subió el peso.');
       const ind = p.tipo === 'fase' && p.n > 1 ? etiquetaParte(p.especial, p.partes, p.n) : null;
       const datos = [ind ? ind.texto.toLowerCase().replace(' %', ' por ciento') : '', kgVoz(pesoSugeridoGuiado(p)), repsVoz(p.reps)].filter(Boolean);
       const cab = p.tipo === 'fase' ? (p.series > 1 ? `Serie ${p.serie} de ${p.series}, parte ${p.n} de ${p.total}` : `Parte ${p.n} de ${p.total}`) : `Serie ${p.n} de ${p.total}`;
@@ -3202,10 +3534,12 @@ function calcularComposicionAutomatica() {
       const kg = inp ? String(inp.value || '').trim() : '';
       const record = vozPermite('completa') ? textoRecordVoz(p, kg) : '';   // v21 · antes de guardar la serie de hoy
       if (kg) guardarCargaEjercicio(p.kPeso, kg);
+      const inpR = document.getElementById('guiadoReps');   // v24: reps hechas (vacío = las programadas)
+      if (inpR && p.kReps) guardarRepsSerie(p.kReps, inpR.value);
       escribirProg(p.kOk, 'true');
       // ✓ del ejercicio cuando todas sus series/fases están hechas (igual que en la rutina)
       const hermanos = guiado.pasos.filter(x => x.it === p.it);
-      if (hermanos.every(x => leerProg(x.kOk) === 'true')) escribirProg(p.kMain, 'true');
+      if (hermanos.every(x => leerProg(x.kOk) === 'true')) { escribirProg(p.kMain, 'true'); evaluarPorClave(p.kMain); }
       try { if (navigator.vibrate) navigator.vibrate(30); } catch (e) {}
       const sig = siguientePendiente(guiado.i);
       if (sig < 0) {
@@ -3228,6 +3562,63 @@ function calcularComposicionAutomatica() {
         const desc = `Descansa ${tiempoVoz(p.descanso)}.`;   // v23: «un minuto y medio» en vez de «90 segundos»
         if (record) hablar(record + ' ' + desc); else hablar(desc, { tipo: 'descanso' });
       } else { guiado.vozPrefijo = record; irPasoGuiado(sig); }
+    }
+    // ---- v24 · Calentamiento en el modo guiado: una pantalla antes de la primera serie del ejercicio ----
+    function quizaCalentar() {
+      const g = guiado; if (!g || g.vista !== 'serie') return false;
+      const p = g.pasos[g.i]; if (!p || pasoHecho(p)) return false;
+      if (g.pasos.findIndex(x => x.it === p.it) !== g.i) return false;          // solo antes de la primera serie
+      const base = basePaso(p);
+      if (calentamientoHecho(g.diaNorm, base)) return false;
+      const lista = seriesCalentamiento(p.it.data, g.diaNorm, base, campo => p.kMain.replace(/::ok$/, '::' + campo));
+      if (!lista.length) return false;
+      g.vista = 'calentar'; g.cal = { lista, k: 0, base };
+      return true;
+    }
+    function textoCalentamientoVoz(conNombre) {
+      const g = guiado, c = g.cal, x = c.lista[c.k], r = g.pasos[g.i].it.data;
+      return (conNombre ? 'Calentamiento de ' + nombreVoz(r.ejercicio).toLowerCase() + '. ' : '') +
+        `Calentamiento ${c.k + 1} de ${c.lista.length}: ${x.barra ? 'la barra sola' : kgVoz(String(x.kg))}, ${plural(x.reps, 'repetición', 'repeticiones')}.`;
+    }
+    function avanzarCalentamiento() {
+      const g = guiado; if (!g || g.vista !== 'calentar') return;
+      try { if (navigator.vibrate) navigator.vibrate(20); } catch (e) {}
+      g.cal.k++;
+      if (g.cal.k >= g.cal.lista.length) return terminarCalentamiento();
+      renderGuiado();
+      hablar(textoCalentamientoVoz(false));
+    }
+    function terminarCalentamiento() {
+      const g = guiado; if (!g || g.vista !== 'calentar') return;
+      marcarCalentamiento(g.diaNorm, g.cal.base);
+      g.vista = 'serie'; g.cal = null;
+      renderGuiado();
+      hablar('Ahora sí, a trabajar. ' + textoPasoVoz(g.i));
+    }
+    function vistaCalentamiento(cabecera) {
+      const g = guiado, c = g.cal, r = g.pasos[g.i].it.data, x = c.lista[c.k];
+      const filas = c.lista.map((y, k) => `<li class="flex items-center justify-between rounded-xl border px-3 py-2.5 ${k < c.k ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-300' : k === c.k ? 'bg-amber-400 text-slate-950 border-amber-400' : 'bg-slate-900 border-slate-800 text-slate-400'}">
+          <span class="text-sm font-extrabold">${k + 1}. ${y.barra ? 'Barra sola' : kgComa(y.kg) + ' kg'}</span><span class="text-sm font-bold">${y.reps} reps ${k < c.k ? '✓' : ''}</span></li>`).join('');
+      return cabecera + `
+        <div class="flex-1 flex flex-col gap-4">
+          <div>
+            <span class="inline-flex items-center gap-1.5 mb-1 text-[11px] font-black uppercase px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/30">${ico('flame', 'w-3.5 h-3.5')} Calentamiento ${c.k + 1} de ${c.lista.length}</span>
+            <h2 class="text-2xl font-black text-white leading-tight">${escHtml(r.ejercicio)}</h2>
+            <p class="text-sm text-slate-400 mt-0.5">Series de aproximación: no cuentan como series de trabajo ni para tus récords.</p>
+          </div>
+          <div class="bg-slate-900 border border-amber-500/40 rounded-3xl p-5 text-center">
+            <p class="text-5xl font-black text-white tabular-nums">${x.barra ? 'Barra' : kgComa(x.kg) + '<span class="text-2xl text-slate-400"> kg</span>'}</p>
+            <p class="text-lg font-extrabold text-amber-300 mt-1">× ${x.reps} repeticiones</p>
+          </div>
+          <ol class="space-y-1.5">${filas}</ol>
+          <button type="button" onclick="avanzarCalentamiento()" class="w-full min-h-[58px] rounded-2xl bg-amber-400 text-slate-950 text-base font-extrabold flex items-center justify-center gap-2 active:scale-[0.98] transition">${ico('check', 'w-5 h-5')} ${c.k + 1 < c.lista.length ? 'Hecho · siguiente' : 'Hecho · empezar las series'}</button>
+          <button type="button" onclick="terminarCalentamiento()" class="min-h-[44px] text-sm font-bold text-slate-400">Saltar calentamiento →</button>
+        </div>`;
+    }
+    function ajustarRepsGuiado(delta) {
+      const inp = document.getElementById('guiadoReps'); if (!inp) return;
+      const v = (parseInt(inp.value, 10) || parseInt(inp.placeholder, 10) || 0) + delta;
+      inp.value = String(Math.max(0, Math.min(99, v)));
     }
     function ajustarDescansoGuiado(delta) {
       if (!cronometroFin) return;
@@ -3317,6 +3708,7 @@ function calcularComposicionAutomatica() {
         return;
       }
 
+      if (g.vista === 'calentar' && g.cal) { cont.innerHTML = vistaCalentamiento(cabecera); return; }   // v24
       const p = g.pasos[g.i], { r, tempo, etiqueta } = detallePaso(p);
       const mismos = g.pasos.map((x, j) => [x, j]).filter(([x]) => x.it === p.it);
       const chips = mismos.map(([x, j]) => {
@@ -3329,7 +3721,10 @@ function calcularComposicionAutomatica() {
       const kgActual = leerProg(p.kPeso) || '';
       const anterior = mismos.map(([x]) => x).filter(x => x.n < p.n).map(x => leerProg(x.kPeso)).filter(Boolean).pop() || '';
       const pasada = valorSemanaPasada(g.diaNorm, txtClave(p.kPeso)) || '';
-      const sugerido = p.tipo === 'fase' ? pesoSugeridoGuiado(p) : (kgActual || anterior || pasada);
+      const apG = aprobadoPaso(p);   // v24: peso aprobado por el coach
+      const sugerido = p.tipo === 'fase' ? pesoSugeridoGuiado(p) : (kgActual || anterior || (apG ? String(apG.kg) : '') || pasada);
+      const objG = p.kReps ? objetivoReps(r) : null;
+      const primeroDelEj = mismos[0] && mismos[0][1] === g.i;
       const sig = siguientePendiente(g.i);
       const indSig = sig >= 0 && guiado.pasos[sig].it === p.it ? indicacionPeso(guiado.pasos[sig]) : null;
       const textoBoton = p.descanso > 0 && sig >= 0 ? `Serie hecha · descansar ${p.descanso} s`
@@ -3346,6 +3741,7 @@ function calcularComposicionAutomatica() {
             ${(() => { const ind = indicacionPeso(p); return ind ? `<div class="mt-2 flex items-center gap-3 border rounded-2xl px-3 py-2.5 ${ind.clase}" role="note">
               ${ico(ind.icono, 'w-7 h-7 shrink-0')}<div><p class="text-base font-black leading-tight">${ind.texto}</p><p class="text-xs opacity-80">${ind.sub}</p></div></div>` : ''; })()}
             <p class="text-sm text-slate-400 mt-0.5">${p.tipo === 'fase' ? (p.series > 1 ? `Serie ${p.serie} de ${p.series} · ` : '') + `Parte ${p.n} de ${p.total}` : `Serie ${p.n} de ${p.total}`} · <b class="text-white">${escHtml(String(p.reps || '-'))} reps</b>${p.descanso ? ' · descanso ' + p.descanso + ' s' : ''}</p>
+            ${apG && primeroDelEj ? '<div class="mt-2">' + avisoAprobado(apG) + '</div>' : ''}
             ${tieneTempo(r) ? bloqueTempoGuiado(r, p) : ''}
           </div>
           <div class="flex gap-2 overflow-x-auto no-scrollbar">${chips}</div>
@@ -3358,6 +3754,15 @@ function calcularComposicionAutomatica() {
             </div>
             <p class="text-xs text-slate-400 text-center mt-2">${pasada ? 'Semana pasada: <b class="text-slate-200">' + escHtml(kgTxt(pasada)) + '</b>' : 'Anota el peso que usaste'}</p>
           </div>
+          ${objG ? `<div class="bg-slate-900 border border-slate-700 rounded-2xl p-3">
+            <label for="guiadoReps" class="block text-[11px] font-black text-slate-400 tracking-wider mb-1.5">REPETICIONES HECHAS</label>
+            <div class="flex items-center gap-3">
+              <button type="button" onclick="ajustarRepsGuiado(-1)" aria-label="Una repetición menos" class="w-12 h-12 shrink-0 rounded-xl bg-slate-800 text-white flex items-center justify-center">${ico('minus', 'w-5 h-5')}</button>
+              <input id="guiadoReps" type="number" inputmode="numeric" min="0" max="99" value="${escHtml(leerProg(p.kReps) || '')}" placeholder="${objG.max}" class="flex-1 min-w-0 h-12 bg-slate-950 border border-slate-700 rounded-xl text-center text-2xl font-black text-white placeholder:text-slate-400">
+              <button type="button" onclick="ajustarRepsGuiado(1)" aria-label="Una repetición más" class="w-12 h-12 shrink-0 rounded-xl bg-slate-800 text-white flex items-center justify-center">${ico('plus', 'w-5 h-5')}</button>
+            </div>
+            <p class="text-xs text-slate-400 text-center mt-2">Si hiciste las ${objG.min === objG.max ? objG.max : objG.min + '-' + objG.max} programadas, déjalo así. Cámbialo si hiciste más o menos.</p>
+          </div>` : ''}
           <button type="button" onclick="completarPasoGuiado()" class="w-full min-h-[58px] rounded-2xl bg-emerald-500 text-slate-950 text-base font-extrabold flex items-center justify-center gap-2 active:scale-[0.98] transition">${ico('check', 'w-5 h-5')} ${textoBoton}</button>
           ${sig >= 0 && guiado.pasos[sig].it !== p.it ? vistaPrevia(sig, 'SIGUIENTE') : ''}
           <div class="flex justify-between">
