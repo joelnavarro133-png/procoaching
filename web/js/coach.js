@@ -782,15 +782,15 @@
     function htmlTarjetaAlumnoCoach(a, { activo = false, onclick = '' }) {
       const act = actividadCoach[a.id] || {};
       const avatar = a.foto
-        ? `<img src="${escHtml(urlFotoConCache(a.foto))}" data-mini="1" referrerpolicy="no-referrer" onerror="cargarFotoSegura(this, false)" alt="" loading="lazy" class="w-11 h-11 rounded-full object-cover border-2 ${activo ? 'border-emerald-400' : 'border-slate-700'} shrink-0">`
-        : `<span class="w-11 h-11 rounded-full font-black text-sm flex items-center justify-center shrink-0 ${activo ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-slate-200'}">${escHtml(inicialesDe(a.nombre).toUpperCase())}</span>`;
+        ? `<img src="${escHtml(urlFotoConCache(a.foto))}" data-mini="1" referrerpolicy="no-referrer" onerror="cargarFotoSegura(this, false)" alt="" loading="lazy" data-vuelo-alumno="${escHtml(a.id)}" class="w-11 h-11 rounded-full object-cover border-2 ${activo ? 'border-emerald-400' : 'border-slate-700'} shrink-0">`
+        : `<span data-vuelo-alumno="${escHtml(a.id)}" class="w-11 h-11 rounded-full font-black text-sm flex items-center justify-center shrink-0 ${activo ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-slate-200'}">${escHtml(inicialesDe(a.nombre).toUpperCase())}</span>`;
       const linea = textoActividad(a.id);
       return `
         <button type="button" onclick="${onclick}"
           class="w-full text-left p-3 rounded-2xl border transition flex items-center gap-3 active:scale-[0.99] ${activo ? 'bg-emerald-500/10 border-emerald-500/60' : 'bg-slate-900/90 hover:bg-slate-900 border-slate-800 hover:border-slate-700'}">
           <span class="relative shrink-0">${avatar}${act.enLinea ? '<span class="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-emerald-400 border-2 border-slate-900" aria-label="En línea"></span>' : act.reciente ? '<span class="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-amber-400 border-2 border-slate-900" aria-label="Activo hace unos minutos"></span>' : ''}</span>
           <span class="min-w-0 flex-1">
-            <span class="block text-sm font-extrabold text-white truncate">${escHtml(nombreCortoCoach(a.nombre))}</span>
+            <span data-vuelo-nombre class="block text-sm font-extrabold text-white truncate">${escHtml(nombreCortoCoach(a.nombre))}</span>
             <span class="block text-xs text-slate-400 truncate mt-0.5">${escHtml(String(a.nivel || 'Sin nivel').replace(/:.*$/, ''))}${linea ? ' · ' + escHtml(linea.replace(/^● /, '')) : ''}</span>
           </span>
           <span class="flex flex-col items-end gap-1 shrink-0">${etiquetasAlumnoCoach(a.id)}</span>
@@ -986,10 +986,30 @@
       renderTarjetasAlumnos();
       
       mostrarVistaAnalizarMovil(true);
-      window.scrollTo({ top: 0, behavior: modoScroll() });
+      // v27: la foto y el nombre del alumno «vuelan» desde la tarjeta tocada hasta la cabecera de su ficha,
+      // que ahora aparece al instante (antes solo se veía el esqueleto hasta que respondía el servidor)
+      const toque = toqueReciente();
+      const vuela = !!(toque && toque.avatar && toque.avatar.id === idAlumno && animar());
+      window.scrollTo({ top: 0, behavior: vuela ? 'auto' : modoScroll() });
 
       const cont = document.getElementById('contenedorComparativaCoach');
-      cont.innerHTML = esqueleto('tarjetas', 3, 'Cargando expediente del alumno');
+      const aluYa = alumnoPorId(idAlumno) || { nombre: 'Alumno' };
+      cont.innerHTML = `
+        <div class="space-y-4">
+          <div class="flex items-center gap-3">
+            <button type="button" onclick="volverAListaAlumnosMovil()" aria-label="Volver a la lista de alumnos" class="sm:hidden w-11 h-11 shrink-0 rounded-xl bg-slate-900 border border-slate-800 text-slate-200 flex items-center justify-center">${ico('arrow-left', 'w-5 h-5')}</button>
+            ${avatarFichaCoach(aluYa)}
+            <div class="min-w-0 flex-1">
+              <h3 data-vuelo-destino="nombre" class="text-lg font-black text-white truncate">${escHtml(nombreCortoCoach(aluYa.nombre))}</h3>
+              <div class="mt-1 h-8 w-44 max-w-full rounded-full bg-slate-800/70 animate-pulse" aria-hidden="true"></div>
+            </div>
+          </div>
+          ${esqueleto('tarjetas', 3, 'Cargando expediente del alumno')}
+        </div>`;
+      if (vuela) {
+        volar(toque.avatar, cont.querySelector('[data-vuelo-destino="avatar"]'));
+        if (toque.nombre) volar(toque.nombre, cont.querySelector('[data-vuelo-destino="nombre"]'));
+      }
 
       GS()
         .withSuccessHandler(res => {
@@ -1010,9 +1030,7 @@
           const alu = alumnoPorId(idAlumno) || { nombre: 'Alumno', nivel: '' };
           const kpi = calcularKPIsAlumno(estadoGlobal.progresoActual, estadoGlobal.semanas);
           const racha = rachaSemanas();
-          const avatarHtml = alu.foto
-            ? `<img src="${escHtml(urlFotoConCache(alu.foto))}" data-mini="1" referrerpolicy="no-referrer" onerror="cargarFotoSegura(this, false)" class="w-12 h-12 rounded-full object-cover border-2 border-emerald-500/60 shrink-0">`
-            : `<span class="w-12 h-12 rounded-full bg-emerald-500 text-slate-950 font-black text-base flex items-center justify-center shrink-0">${escHtml(inicialesDe(alu.nombre).toUpperCase())}</span>`;
+          const avatarHtml = avatarFichaCoach(alu);
 
           const kpiCard = (etiqueta, valor, positivo) => `
             <div class="bg-slate-950 border border-slate-800/90 rounded-xl p-3">
@@ -1034,7 +1052,7 @@
                 <button type="button" onclick="volverAListaAlumnosMovil()" aria-label="Volver a la lista de alumnos" class="sm:hidden w-11 h-11 shrink-0 rounded-xl bg-slate-900 border border-slate-800 text-slate-200 flex items-center justify-center">${ico('arrow-left', 'w-5 h-5')}</button>
                 ${avatarHtml}
                 <div class="min-w-0 flex-1">
-                  <h3 class="text-lg font-black text-white truncate">${escHtml(nombreCortoCoach(alu.nombre))}</h3>
+                  <h3 data-vuelo-destino="nombre" class="text-lg font-black text-white truncate">${escHtml(nombreCortoCoach(alu.nombre))}</h3>
                   <div class="flex items-center gap-2 flex-wrap mt-1">
                     <button type="button" id="chipNivel-${escHtml(idAlumno)}" onclick="abrirCambioNivel('${escHtml(idAlumno)}')" aria-label="Cambiar nivel" class="inline-flex items-center gap-1.5 min-h-[32px] px-2.5 rounded-full bg-emerald-500/10 border border-emerald-500/40 text-emerald-300 text-xs font-extrabold whitespace-nowrap hover:bg-emerald-500/20">${ico('graduation-cap', 'w-3.5 h-3.5')}<span>${htmlNivelCorto(alu.nivel)}</span>${ico('pencil', 'w-3 h-3')}</button>
                     <label class="relative inline-flex items-center gap-1 min-h-[32px] pl-2.5 pr-1.5 rounded-full border text-xs font-extrabold whitespace-nowrap ${alu.sexo ? 'bg-sky-500/10 border-sky-500/40 text-sky-300' : 'bg-amber-500/10 border-amber-500/40 text-amber-300'}" title="Sexo (para ranking y clubes de honor)">
@@ -1084,6 +1102,7 @@
               </div>
             </div>
           `;
+          esperarVuelo(cont);   // v27
 
           seleccionarDiaResumen(estadoGlobal.diaSeleccionado);
           inicializarSelectoresFotos();
@@ -1520,6 +1539,13 @@
     let panelCoach = null, panelCoachCargando = false, hoyVerTodos = false, mensajesFiltro = 'PEND';
 
     function cambiarTabCoach(tabId) {
+      // v27: fundido cruzado entre pestañas del panel
+      const viejo = Array.from(document.querySelectorAll('.tab-coach')).find(t => !t.classList.contains('hidden'));
+      const nuevo = document.getElementById(tabId);
+      if (viejo && nuevo && viejo !== nuevo) fundido(viejo, () => cambiarTabCoachBase(tabId), () => nuevo);
+      else cambiarTabCoachBase(tabId);
+    }
+    function cambiarTabCoachBase(tabId) {
       if (tabId !== 'tabComparativaCoach') detenerVivoCoach();
       if (!document.getElementById(tabId)) tabId = 'tabHoyCoach';
       document.querySelectorAll('.tab-coach').forEach(el => el.classList.add('hidden'));
@@ -1587,12 +1613,17 @@
       const d = document.getElementById('badgeMasCoach'); if (d) d.classList.toggle('hidden', !n);
     }
 
+    function avatarFichaCoach(alu) {   // v27: la misma foto en la cabecera inmediata y en la completa (no salta)
+      return alu.foto
+        ? `<img src="${escHtml(urlFotoConCache(alu.foto))}" data-mini="1" data-vuelo-destino="avatar" referrerpolicy="no-referrer" onerror="cargarFotoSegura(this, false)" alt="" class="w-12 h-12 rounded-full object-cover border-2 border-emerald-500/60 shrink-0">`
+        : `<span data-vuelo-destino="avatar" class="w-12 h-12 rounded-full bg-emerald-500 text-slate-950 font-black text-base flex items-center justify-center shrink-0">${escHtml(inicialesDe(alu.nombre).toUpperCase())}</span>`;
+    }
     function avatarAlumnoCoach(id, tam = 'w-10 h-10', texto = 'text-sm') {
       const a = alumnoPorId(id) || {};
       const ini = escHtml(inicialesDe(a.nombre || '?').toUpperCase());
       return a.foto
-        ? `<img src="${escHtml(urlFotoConCache(a.foto))}" alt="" data-mini="1" referrerpolicy="no-referrer" onerror="cargarFotoSegura(this, false)" class="${tam} rounded-full object-cover border border-slate-700 shrink-0">`
-        : `<span class="${tam} ${texto} rounded-full bg-slate-800 text-slate-200 font-black flex items-center justify-center shrink-0" aria-hidden="true">${ini}</span>`;
+        ? `<img src="${escHtml(urlFotoConCache(a.foto))}" alt="" data-mini="1" data-vuelo-alumno="${escHtml(id)}" referrerpolicy="no-referrer" onerror="cargarFotoSegura(this, false)" class="${tam} rounded-full object-cover border border-slate-700 shrink-0">`
+        : `<span data-vuelo-alumno="${escHtml(id)}" class="${tam} ${texto} rounded-full bg-slate-800 text-slate-200 font-black flex items-center justify-center shrink-0" aria-hidden="true">${ini}</span>`;
     }
     const nombreCortoCoach = n => String(n || '').trim().split(/\s+/).slice(0, 2).map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ');
 

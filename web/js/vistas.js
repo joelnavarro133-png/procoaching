@@ -861,6 +861,12 @@
     }
 
     function seleccionarDiaRutina(dia) {
+      // v27: fundido cruzado al cambiar de día (no al volver a pintar el mismo día)
+      const antes = estadoGlobal.diaSeleccionado, cont = document.getElementById('detalleRutinaDia');
+      if (antes && dia && normalizarDia(antes) !== normalizarDia(dia) && cont) fundido(cont, () => seleccionarDiaRutinaBase(dia));
+      else seleccionarDiaRutinaBase(dia);
+    }
+    function seleccionarDiaRutinaBase(dia) {
       estadoGlobal.diaSeleccionado = dia;
       const diaNorm = normalizarDia(dia);
 
@@ -1248,7 +1254,7 @@
           ${(() => { const sz = seriesPorZona(ejerciciosDia), zs = Object.keys(sz);   // v24: músculos del día
             return zs.length ? `<div class="ml-auto shrink-0">${svgMapaMuscular(intensidadesDe(sz), sexoDibujo(esCoach() ? (estadoGlobal.checkinsCoach || {}).idAlumno : ''), 40, 'Músculos del día: ' + nombresZonas(zs).join(', '))}</div>` : ''; })()}
         </div>
-        ${!soloLectura && actual >= 0 ? `<button type="button" onclick="abrirModoGuiado()" class="w-full mb-5 min-h-[52px] rounded-2xl bg-emerald-500 text-slate-950 font-extrabold text-base flex items-center justify-center gap-2 active:scale-[0.98] transition">
+        ${!soloLectura && actual >= 0 ? `<button type="button" data-vuelo-guiado onclick="abrirModoGuiado()" class="w-full mb-5 min-h-[52px] rounded-2xl bg-emerald-500 text-slate-950 font-extrabold text-base flex items-center justify-center gap-2 active:scale-[0.98] transition">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg>${seriesHechas ? 'Continuar en modo guiado' : 'Empezar en modo guiado'}</button>` : ''}`;
 
       const filas = bloques.map((b, bi) => {
@@ -3453,7 +3459,13 @@ function calcularComposicionAutomatica() {
         vozUltimoIt: null, vozUltimoBi: -1, vozPrefijo: '', vozTrasDescanso: false, voz10: false, voz3: false, vozRecords: {} });
       const primero = datos.pasos.findIndex(x => !pasoHecho(x));
       if (primero < 0) guiado.vista = 'fin'; else { guiado.i = primero; quizaCalentar(); }
-      document.getElementById('modalGuiado').classList.remove('hidden');
+      // v27: la pantalla del modo guiado crece desde el botón que la abrió
+      const modalG = document.getElementById('modalGuiado'), toqueG = toqueReciente();
+      tokenCierreGuiado++;
+      modalG.getAnimations().forEach(a => a.cancel()); modalG.style.pointerEvents = '';
+      renderGuiado();
+      modalG.classList.remove('hidden');
+      if (toqueG && toqueG.boton && toqueG.boton.closest('#modalGuiado') === null) crecerDesde(modalG, toqueG.rect);
       document.documentElement.style.overflow = 'hidden';
       prepararAudio();
       guiado.reloj = setInterval(tickGuiado, 250);
@@ -3476,10 +3488,17 @@ function calcularComposicionAutomatica() {
       detenerVoz();
       try { if (guiado.wake) guiado.wake.release(); } catch (e) {}
       guiado = null;
-      document.getElementById('modalGuiado').classList.add('hidden');
+      guiadoClaveVista = '';
       document.documentElement.style.overflow = '';
       seleccionarDiaRutina(estadoGlobal.diaSeleccionado);
+      // v27: vuelve a encogerse hacia el botón «Empezar» de la rutina (si está a la vista)
+      const modalG = document.getElementById('modalGuiado'), tok = ++tokenCierreGuiado;
+      const destino = document.querySelector('#detalleRutinaDia [data-vuelo-guiado]');
+      const vista = document.getElementById('vista-alumno-ENTRENAMIENTO');
+      const rect = destino && vista && !vista.classList.contains('hidden') ? destino.getBoundingClientRect() : null;
+      encogerHacia(modalG, rect, () => { if (tok === tokenCierreGuiado) modalG.classList.add('hidden'); });
     }
+    let tokenCierreGuiado = 0, guiadoClaveVista = '';
     document.addEventListener('visibilitychange', async () => {   // el bloqueo de pantalla se suelta al salir: se pide de nuevo
       if (!document.hidden && guiado && navigator.wakeLock) { try { guiado.wake = await navigator.wakeLock.request('screen'); } catch (e) {} }
     });
@@ -3792,6 +3811,14 @@ function calcularComposicionAutomatica() {
     }
 
     function renderGuiado() {
+      // v27: fundido cruzado al pasar de serie a descanso, de descanso a la siguiente serie, al calentamiento o al final
+      const contG = document.getElementById('contGuiado'); if (!contG || !guiado) return;
+      const clave = [guiado.vista, guiado.i, guiado.siguiente, guiado.vista === 'calentar' && guiado.cal ? guiado.cal.k : ''].join('|');
+      const cambia = guiadoClaveVista && clave !== guiadoClaveVista && contG.childElementCount;
+      guiadoClaveVista = clave;
+      if (cambia) fundido(contG, renderGuiadoBase); else renderGuiadoBase();
+    }
+    function renderGuiadoBase() {
       const cont = document.getElementById('contGuiado'); if (!cont || !guiado) return;
       const g = guiado, total = g.bloques.length;
       const bloqueHecho = bi => g.pasos.filter(x => x.bi === bi).every(pasoHecho);

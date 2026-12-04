@@ -604,6 +604,116 @@ function abrirModalComposicion(pesoVal, grasaPct, sexo) {
     function movimientoReducido() { try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } }
     function modoScroll() { return movimientoReducido() ? 'auto' : 'smooth'; }
 
+    // ==================== v27 · ANIMACIONES DE TRANSICIÓN ====================
+    // 1) Fundido cruzado (crossfade): una copia del contenido anterior se desvanece encima del nuevo, que aparece.
+    // 2) Elemento compartido (shared element): una copia de la foto/nombre «vuela» de la tarjeta a la ficha.
+    // 3) Tarjeta → pantalla: el modo guiado se abre creciendo desde el botón que lo abrió (y vuelve a él al cerrar).
+    // El cambio de pantalla sigue siendo inmediato (el resto del código no espera a la animación). Con «reducir
+    // movimiento», en segundo plano o en navegadores sin animaciones, no se anima nada.
+    const ANIM_FUNDIDO = 180, ANIM_VUELO = 340, ANIM_TARJETA = 340, CURVA_VUELO = 'cubic-bezier(.2,.8,.2,1)';
+    function animar() {
+      return !movimientoReducido() && !document.hidden && typeof Element !== 'undefined' && typeof Element.prototype.animate === 'function';
+    }
+    /** Copia visual de un elemento: sin ids ni nombres (no choca con el original), con el dibujo de sus gráficos. */
+    function fotoDe(el) {
+      const c = el.cloneNode(true);
+      c.removeAttribute('id');
+      c.querySelectorAll('[id]').forEach(n => n.removeAttribute('id'));
+      c.querySelectorAll('[name]').forEach(n => n.removeAttribute('name'));
+      c.querySelectorAll('input, select, textarea, button').forEach(n => { n.disabled = true; n.tabIndex = -1; });
+      const lienzos = el.querySelectorAll('canvas'), copias = c.querySelectorAll('canvas');
+      lienzos.forEach((o, i) => { try { if (o.width && o.height) copias[i].getContext('2d').drawImage(o, 0, 0); } catch (e) {} });
+      c.setAttribute('aria-hidden', 'true');
+      return c;
+    }
+    /** Ubica un elemento «fixed» en la posición de pantalla pedida, aunque algún contenedor tenga transform. */
+    function ajustarFijo(el, x, y) {
+      const r = el.getBoundingClientRect();
+      if (Math.abs(r.left - x) > 0.5 || Math.abs(r.top - y) > 0.5) {
+        el.style.left = (parseFloat(el.style.left) + x - r.left) + 'px';
+        el.style.top = (parseFloat(el.style.top) + y - r.top) + 'px';
+      }
+    }
+    /** Crossfade: hace `cambio()` (al instante) y funde lo que se veía en `viejo` con lo nuevo (`obtenerNuevo()` o el mismo `viejo`). */
+    function fundido(viejo, cambio, obtenerNuevo) {
+      const r = viejo && animar() && viejo.getClientRects().length ? viejo.getBoundingClientRect() : null;
+      const arriba = r ? Math.max(r.top, 0) : 0, abajo = r ? Math.min(r.bottom, window.innerHeight) : 0;
+      if (!r || !r.width || abajo <= arriba || !viejo.parentNode) { cambio(); return; }
+      const fantasma = document.createElement('div');
+      fantasma.className = 'pc-fantasma';
+      fantasma.setAttribute('aria-hidden', 'true');
+      fantasma.style.cssText = `position:fixed;left:${r.left}px;top:${arriba}px;width:${r.width}px;height:${abajo - arriba}px;overflow:hidden;pointer-events:none;z-index:0;`;
+      const copia = fotoDe(viejo);
+      copia.classList.remove('hidden');
+      copia.style.position = 'absolute'; copia.style.left = '0'; copia.style.top = (r.top - arriba) + 'px';
+      copia.style.width = r.width + 'px'; copia.style.margin = '0';
+      fantasma.appendChild(copia);
+      const padre = viejo.parentNode;
+      cambio();
+      padre.appendChild(fantasma);
+      ajustarFijo(fantasma, r.left, arriba);
+      const quitar = () => fantasma.remove();
+      fantasma.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ANIM_FUNDIDO, easing: 'ease-out', fill: 'forwards' }).finished.then(quitar, quitar);
+      setTimeout(quitar, ANIM_FUNDIDO + 400);
+      const nuevo = obtenerNuevo ? obtenerNuevo() : viejo;
+      if (nuevo && nuevo !== fantasma) nuevo.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ANIM_FUNDIDO, easing: 'ease-out' });
+    }
+    /** Shared element: la copia de `origen` ({rect, copia}) vuela hasta donde está `destino`. */
+    function volar(origen, destino) {
+      if (!origen || !destino || !animar()) return;
+      const d = destino.getBoundingClientRect(), o = origen.rect;
+      if (!d.width || !d.height || !o.width || !o.height) return;
+      const c = origen.copia.cloneNode(true);
+      c.classList.add('pc-vuelo');
+      c.style.cssText = `position:fixed;left:${d.left}px;top:${d.top}px;width:${d.width}px;height:${d.height}px;margin:0;max-width:none;z-index:70;pointer-events:none;transform-origin:0 0;`;
+      document.body.appendChild(c);
+      ajustarFijo(c, d.left, d.top);
+      destino.style.visibility = 'hidden';
+      vueloHasta = Math.max(vueloHasta, Date.now() + ANIM_VUELO);
+      const fin = () => {
+        c.remove(); destino.style.visibility = '';
+        // si mientras volaba se volvió a pintar la ficha (respuesta rápida del servidor), muestra el destino nuevo
+        if (Date.now() >= vueloHasta - 20) document.querySelectorAll('[data-vuelo-destino]').forEach(e => { e.style.visibility = ''; });
+      };
+      c.animate([
+        { transform: `translate(${o.left - d.left}px, ${o.top - d.top}px) scale(${o.width / d.width}, ${o.height / d.height})` },
+        { transform: 'none' }
+      ], { duration: ANIM_VUELO, easing: CURVA_VUELO }).finished.then(fin, fin);
+      setTimeout(fin, ANIM_VUELO + 500);
+    }
+    let vueloHasta = 0;
+    /** Si un vuelo sigue en el aire, el destino recién pintado espera oculto a que la copia aterrice. */
+    function esperarVuelo(cont) { if (cont && Date.now() < vueloHasta) cont.querySelectorAll('[data-vuelo-destino]').forEach(e => { e.style.visibility = 'hidden'; }); }
+    /** El último toque: de dónde sale cada animación (el botón, y si trae la foto/nombre de un alumno, esos también). */
+    let ultimoToque = null;
+    function toqueReciente(ms) { return ultimoToque && Date.now() - ultimoToque.t < (ms || 1000) ? ultimoToque : null; }
+    document.addEventListener('click', e => {
+      const b = e.target && e.target.closest ? e.target.closest('button, a, [onclick]') : null;
+      if (!b) return;
+      const pieza = sel => { const el = b.querySelector(sel); return el && el.getClientRects().length ? { rect: el.getBoundingClientRect(), copia: fotoDe(el), id: el.dataset.vueloAlumno || '' } : null; };
+      ultimoToque = { t: Date.now(), boton: b, rect: b.getBoundingClientRect(), avatar: pieza('[data-vuelo-alumno]'), nombre: pieza('[data-vuelo-nombre]') };
+    }, true);
+    /** Tarjeta → pantalla: `capa` (a pantalla completa) se abre recortada desde `rect` y crece hasta llenar la pantalla. */
+    const insetDesde = r => `inset(${Math.max(0, r.top)}px ${Math.max(0, window.innerWidth - r.right)}px ${Math.max(0, window.innerHeight - r.bottom)}px ${Math.max(0, r.left)}px round 16px)`;
+    function crecerDesde(capa, rect) {
+      if (!capa || !rect || !rect.width || !animar()) return;
+      capa.getAnimations().forEach(a => a.cancel());
+      capa.animate([{ clipPath: insetDesde(rect) }, { clipPath: 'inset(0px 0px 0px 0px round 0px)' }], { duration: ANIM_TARJETA, easing: CURVA_VUELO });
+      const dentro = capa.firstElementChild;
+      if (dentro) dentro.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ANIM_TARJETA, delay: 60, easing: 'ease-out', fill: 'backwards' });
+    }
+    /** Pantalla → tarjeta: se encoge hasta `rect` y luego se oculta (`alTerminar`). Sin animación, se oculta al instante. */
+    function encogerHacia(capa, rect, alTerminar) {
+      if (!capa || !rect || !rect.width || !animar() || rect.bottom < 0 || rect.top > window.innerHeight) { alTerminar(); return; }
+      capa.style.pointerEvents = 'none';
+      let hecho = false;
+      const fin = () => { if (hecho) return; hecho = true; capa.style.pointerEvents = ''; alTerminar(); };
+      const dentro = capa.firstElementChild;
+      if (dentro) dentro.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ANIM_TARJETA * 0.6, easing: 'ease-in', fill: 'forwards' }).finished.then(() => { try { dentro.getAnimations().forEach(a => a.cancel()); } catch (e) {} }, () => {});
+      capa.animate([{ clipPath: 'inset(0px 0px 0px 0px round 0px)' }, { clipPath: insetDesde(rect) }], { duration: ANIM_TARJETA, easing: CURVA_VUELO }).finished.then(fin, fin);
+      setTimeout(fin, ANIM_TARJETA + 400);
+    }
+
     // Emoji de estado al inicio de un mensaje → ícono y color del aviso (v14)
     const ICONO_ESTADO = [
       ['✅', 'circle-check', 'exito'], ['❌', 'circle-x', 'error'], ['⚠️', 'triangle-alert', 'atencion'], ['⚠', 'triangle-alert', 'atencion'],
@@ -2139,6 +2249,13 @@ function GS() {
     }
 
     function navegarAlumno(vista) {
+      // v27: fundido cruzado entre pestañas (solo si cambia la pestaña visible)
+      const viejo = Array.from(document.querySelectorAll('.vista-alumno-sec')).find(sec => !sec.classList.contains('hidden'));
+      const nuevo = document.getElementById(`vista-alumno-${vista}`);
+      if (viejo && nuevo && viejo !== nuevo) fundido(viejo, () => navegarAlumnoBase(vista), () => nuevo);
+      else navegarAlumnoBase(vista);
+    }
+    function navegarAlumnoBase(vista) {
       document.querySelectorAll('.vista-alumno-sec').forEach(sec => sec.classList.add('hidden'));
       const target = document.getElementById(`vista-alumno-${vista}`);
       if (target) target.classList.remove('hidden');
