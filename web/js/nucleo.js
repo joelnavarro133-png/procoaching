@@ -2198,6 +2198,7 @@ function GS() {
       }
       if (!opciones.desdeCache && window.ProCatalogo && res.versionCatalogo) window.ProCatalogo.verificar(res.versionCatalogo);
       if (typeof revisarAceptacionLegal === 'function') revisarAceptacionLegal();   // v26
+      if (typeof pedirAlmacenPersistente === 'function') pedirAlmacenPersistente();   // v28: que no se borren las fotos guardadas
     }
 
     /**

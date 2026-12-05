@@ -114,6 +114,9 @@
           btn.disabled = false;
           avisar(res.mensaje || res.error, res.success ? 'exito' : 'error');
           if (res.success) {
+            // v28: las fotos recién subidas quedan guardadas en este teléfono: la comparación las muestra sin esperar
+            if (res.fotos) [['urlFrente', payload.fotoFrente], ['urlPerfil', payload.fotoPerfil], ['urlEspalda', payload.fotoEspalda]]
+              .forEach(([k, uri]) => { const id = res.fotos[k]; if (id && uri) guardarFotoEvalLocal(id, uri); });
             document.getElementById('fotoFrente').value = '';
             document.getElementById('fotoPerfil').value = '';
             document.getElementById('fotoEspalda').value = '';

@@ -1780,13 +1780,17 @@
       if (!selA || !selD) return;
       selA.selectedIndex = 0;
       selD.selectedIndex = selD.options.length - 1;
-      actualizarComparacionFotos(true);
-      // v20: apenas se abre la ficha, se traen de una vez la primera y la última evaluación en todos sus ángulos
+      const visibles = actualizarComparacionFotos(true);
+      // v20: se traen también la primera y la última evaluación en sus otros ángulos.
+      // v28: recién cuando llegaron las 2 que se ven (o a los 2,5 s), para no competir con ellas.
       const prog = estadoGlobal.progresoActual || [];
       if (prog.length) {
         const ids = [];
         [prog[0], prog[prog.length - 1]].forEach(r => ANGULOS_FOTO.forEach(a => { const id = extraerIdDriveCliente(r && r[a]); if (id) ids.push(id); }));
-        setTimeout(() => precargarFotosEvaluacion(ids), 300);
+        let hecho = false;
+        const seguir = () => { if (hecho) return; hecho = true; precargarFotosEvaluacion(ids); };
+        Promise.resolve(visibles).then(seguir, seguir);
+        setTimeout(seguir, 2500);
       }
     }
 
@@ -1807,7 +1811,7 @@
         if (lista) imgHtml = `<img src="${escHtml(lista)}" alt="Foto ${escHtml((NOMBRE_ANGULO[angulo] || '').toLowerCase())} del ${escHtml(reg.fecha)}" class="${clases}" title="Clic para ampliar">`;
         else if (id) {
           pendientes.push([id, lado]);
-          imgHtml = `<div data-foto-carga="${lado}" class="w-full h-72 sm:h-80 mb-3 rounded-lg border border-slate-800 bg-slate-900 flex flex-col items-center justify-center gap-2 text-slate-400 text-xs animate-pulse motion-reduce:animate-none" role="status">${ico('images', 'w-8 h-8 text-slate-600')}Cargando foto…</div>`;
+          imgHtml = `<div data-foto-carga="${lado}" data-foto-id="${escHtml(id)}" class="w-full h-72 sm:h-80 mb-3 rounded-lg border border-slate-800 bg-slate-900 flex flex-col items-center justify-center gap-2 text-slate-400 text-xs animate-pulse motion-reduce:animate-none" role="status">${ico('images', 'w-8 h-8 text-slate-600')}Cargando foto…</div>`;
         } else imgHtml = `<div class="h-56 flex items-center justify-center text-slate-400 text-xs">Sin foto de ${escHtml((NOMBRE_ANGULO[angulo] || angulo).toLowerCase())}</div>`;
         return `${imgHtml}
           <div class="text-xs text-slate-300 bg-slate-900 p-3 rounded-lg border border-slate-800 w-full text-left">
@@ -1818,21 +1822,40 @@
       };
       document.getElementById('cardFotoAntes').innerHTML = renderCard(regA, 'Antes');
       document.getElementById('cardFotoDespues').innerHTML = renderCard(regD, 'Despues');
-      pendientes.forEach(([id, lado]) => pedirFotoEvaluacion(id).then(uri => {
-        const caja = document.querySelector(`#cardFoto${lado} [data-foto-carga]`);
-        if (!caja) return;
-        if (uri) {
-          const img = document.createElement('img');
-          img.src = uri; img.alt = 'Foto de la evaluación'; img.title = 'Clic para ampliar';
-          img.className = 'max-h-80 sm:max-h-96 w-full rounded-lg object-contain mb-3 border border-slate-700 transition-transform hover:scale-[1.02]';
-          caja.replaceWith(img);
-        } else {
-          caja.classList.remove('animate-pulse');
-          caja.innerHTML = 'No se pudo cargar la foto. Revisa tu conexión.';
-        }
-      }));
+      const clasesFoto = 'max-h-80 sm:max-h-96 w-full rounded-lg object-contain mb-3 border border-slate-700 transition-transform hover:scale-[1.02]';
+      const llegadas = pendientes.map(([id, lado]) => {
+        // v28: la original se pide primero y sola (en paralelo con la otra tarjeta)…
+        const original = pedirFotoEvaluacion(id, true);
+        // …y mientras tanto, la vista previa borrosa (si llega antes)
+        pedirVistaPrevia(id).then(prev => {
+          const caja = document.querySelector(`#cardFoto${lado} [data-foto-carga="${lado}"]`);
+          if (!prev || !caja || caja.dataset.fotoId !== id || cacheFotosDrive[id]) return;
+          caja.classList.remove('animate-pulse', 'bg-slate-900', 'border-slate-800');
+          caja.classList.add('relative', 'overflow-hidden', 'border-slate-700', 'bg-slate-950');
+          caja.innerHTML = `<img src="${escHtml(prev)}" alt="" aria-hidden="true" class="absolute inset-0 w-full h-full object-contain scale-105 blur-md opacity-80">
+            <span class="relative z-10 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-950/80 text-[11px] font-bold text-slate-200">${ico('loader-circle', 'w-3.5 h-3.5 animate-spin motion-reduce:animate-none')} Cargando en calidad completa…</span>`;
+        });
+        return original.then(uri => {
+          const caja = document.querySelector(`#cardFoto${lado} [data-foto-carga="${lado}"]`);
+          if (!caja || caja.dataset.fotoId !== id) return;
+          if (uri) {
+            const img = document.createElement('img');
+            img.src = uri; img.alt = 'Foto de la evaluación'; img.title = 'Clic para ampliar';
+            img.className = clasesFoto;
+            caja.replaceWith(img);
+            if (animar()) img.animate([{ opacity: 0.4 }, { opacity: 1 }], { duration: 220, easing: 'ease-out' });
+          } else {
+            caja.classList.remove('animate-pulse');
+            caja.innerHTML = 'No se pudo cargar la foto. Revisa tu conexión.';
+          }
+        });
+      });
       // y, sin apuro, las de las otras fechas en este ángulo (para cambiar de fecha sin esperar)
-      if (!inicial) precargarFotosEvaluacion((estadoGlobal.progresoActual || []).map(r => extraerIdDriveCliente(r[angulo])).filter(Boolean));
+      if (!inicial) {
+        const otras = (estadoGlobal.progresoActual || []).map(r => extraerIdDriveCliente(r[angulo])).filter(Boolean);
+        Promise.all(llegadas).then(() => precargarFotosEvaluacion(otras), () => precargarFotosEvaluacion(otras));
+      }
+      return Promise.all(llegadas);
     }
 
     function abrirModalFotoCompleta(elementoContenedor) {
@@ -1985,11 +2008,11 @@
     // Se guardan en el teléfono (Cache Storage, como las de perfil) y se borran al cerrar sesión.
     // Un archivo nuevo en Drive siempre tiene otro ID, así que nunca se muestra una foto vieja.
     const ANGULOS_FOTO = ['urlFrente', 'urlPerfil', 'urlEspalda'];
-    const MAX_FOTOS_EVAL_GUARDADAS = 150;
+    const MAX_FOTOS_EVAL_GUARDADAS = 300;   // v28: originales + vistas previas (pocos KB cada una)
     const MAX_FOTOS_POR_LOTE = 8;
     const pendEval = {};
     let colaEval = [], relojEval = null;
-    function pedirFotoEvaluacion(id) {
+    function pedirFotoEvaluacion(id, urgente) {
       if (!id) return Promise.resolve(null);
       if (cacheFotosDrive[id]) return Promise.resolve(cacheFotosDrive[id]);
       if (pendEval[id]) return pendEval[id];
@@ -1997,8 +2020,11 @@
         const g = await CajaLocal.leer(CAJA_FOTOS_EVAL, 'eval/' + id);
         if (g) { cacheFotosDrive[id] = g; return g; }
         return new Promise(res => {
+          // v28: las fotos que se están viendo van cada una en su propio pedido, en paralelo (el servidor lee
+          // cada foto de Drive una tras otra: juntas, la segunda esperaba a la primera). El resto, en lotes.
+          if (urgente) { enviarLoteEval([[id, res]]); return; }
           colaEval.push([id, res]);
-          if (!relojEval) relojEval = setTimeout(vaciarColaEval, 40);   // junta los pedidos de las dos tarjetas
+          if (!relojEval) relojEval = setTimeout(vaciarColaEval, 40);
         });
       })();
       pendEval[id] = p;
@@ -2009,7 +2035,13 @@
       relojEval = null;
       const lote = colaEval.splice(0, MAX_FOTOS_POR_LOTE);
       if (colaEval.length) relojEval = setTimeout(vaciarColaEval, 0);
-      if (!lote.length) return;
+      if (lote.length) enviarLoteEval(lote);
+    }
+    function guardarFotoEvalLocal(id, uri) {
+      cacheFotosDrive[id] = uri;
+      CajaLocal.guardar(CAJA_FOTOS_EVAL, 'eval/' + id, uri).then(() => CajaLocal.podar(CAJA_FOTOS_EVAL, MAX_FOTOS_EVAL_GUARDADAS));
+    }
+    function enviarLoteEval(lote) {
       const resolver = fotos => lote.forEach(([id, res]) => {
         const uri = fotos && fotos[id];
         if (uri) {
@@ -2028,6 +2060,39 @@
           else res(null);
         }).obtenerFotoBase64(id));
       }
+    }
+    // v28 · Vista previa: miniatura (~220 px, pocos KB) que se muestra borrosa al instante mientras llega la original.
+    // Solo es un adelanto: en pantalla siempre termina la foto original, con su calidad completa.
+    const cacheVistaPrevia = {}, pendPrevia = {};
+    let colaPrevia = [], relojPrevia = null, previasSinServidor = false;
+    function pedirVistaPrevia(id) {
+      if (!id) return Promise.resolve(null);
+      if (cacheVistaPrevia[id]) return Promise.resolve(cacheVistaPrevia[id]);
+      if (pendPrevia[id]) return pendPrevia[id];
+      const p = (async () => {
+        const g = await CajaLocal.leer(CAJA_FOTOS_EVAL, 'prev/' + id);
+        if (g) { cacheVistaPrevia[id] = g; return g; }
+        if (previasSinServidor) return null;
+        return new Promise(res => {
+          colaPrevia.push([id, res]);
+          if (!relojPrevia) relojPrevia = setTimeout(() => {
+            relojPrevia = null;
+            const lote = colaPrevia.splice(0, 12);
+            const fin = fotos => lote.forEach(([i, r]) => {
+              const uri = fotos && fotos[i];
+              if (uri) { cacheVistaPrevia[i] = uri; CajaLocal.guardar(CAJA_FOTOS_EVAL, 'prev/' + i, uri); }
+              r(uri || null);
+            });
+            GS().withFailureHandler(() => fin(null)).withSuccessHandler(r => {
+              if (r && r.success) fin(r.fotos);
+              else { if (r && /no permitida|no existe|Acción/i.test(r.error || '')) previasSinServidor = true; fin(null); }   // Apps Script anterior
+            }).obtenerVistasPreviasLote(lote.map(x => x[0]));
+          }, 20);
+        });
+      })();
+      pendPrevia[id] = p;
+      p.then(() => { delete pendPrevia[id]; });
+      return p;
     }
     /** Trae en segundo plano las que falten (no repite las que ya están en memoria o en camino). */
     function precargarFotosEvaluacion(ids) {
@@ -2144,7 +2209,8 @@
             <textarea id="perfMensajeReporte" maxlength="240" rows="3" oninput="document.getElementById('perfMsjCuenta').textContent = this.value.length + '/240'"
               placeholder="Ej.: Sigue así, cada semana suma. ¡Vamos por más!" class="w-full p-3 bg-slate-900 border border-slate-800 rounded-xl text-white text-sm">${escHtml(msj)}</textarea>
             <p class="flex justify-between text-[11px] text-slate-400"><span>Aparece al final del reporte, junto a tu foto y tu WhatsApp.</span><span id="perfMsjCuenta">${msj.length}/240</span></p>
-          </div>` + bloqueLegalPerfil();
+          </div>` + bloqueFotosTelefono() + bloqueLegalPerfil();
+        llenarFotosTelefono();
         return;
       }
       if (u.rol !== 'ALUMNO') { cont.innerHTML = ''; return; }
@@ -2169,8 +2235,9 @@
             </select></div>
           <button type="button" onclick="probarVoz()" class="w-full bg-slate-800 hover:bg-slate-700 border border-slate-700 text-emerald-300 font-bold py-2.5 rounded-xl text-xs transition">${ico('play', 'w-4 h-4')} Probar voz</button>
           <p id="perfVozNota" class="text-[11px] text-slate-400 leading-relaxed"></p>
-        </div>` + bloqueLegalPerfil();
+        </div>` + bloqueFotosTelefono() + bloqueLegalPerfil();
       llenarVocesPerfil();
+      llenarFotosTelefono();
     }
     // ==================== v26 · TÉRMINOS Y CONDICIONES + POLÍTICA DE PRIVACIDAD ====================
     // Al entrar (primera vez, o cuando cambia la versión) se piden dos casillas: Términos + Privacidad + mayor de 18,
@@ -2281,6 +2348,40 @@
       document.body.appendChild(el);
     }
     function cerrarLectorLegal() { const m = document.getElementById('modalLectorLegal'); if (m) m.remove(); }
+    // v28 · ¿Este teléfono guarda las fotos? Si el navegador no deja guardar (modo privado, bloqueo de cookies,
+    // navegador dentro de WhatsApp/Instagram), las fotos se descargan cada vez: se avisa y se dice cómo arreglarlo.
+    function bloqueFotosTelefono() {
+      return `<div class="bg-slate-950 border border-slate-800 rounded-xl p-3 mt-3">
+          <p class="flex items-center gap-1.5 text-xs font-extrabold text-emerald-400 uppercase tracking-wider mb-1.5">${ico('images', 'w-4 h-4')} Fotos en este teléfono</p>
+          <p id="perfFotosTel" class="text-[11px] text-slate-400 leading-relaxed">Revisando…</p></div>`;
+    }
+    async function puedeGuardarFotos() {
+      try {
+        if (!window.caches) return false;
+        const c = await caches.open('procoaching-prueba'), u = new URL('__local/prueba', location.href).href;
+        await c.put(u, new Response('1')); const ok = !!(await c.match(u)); await c.delete(u);
+        return ok;
+      } catch (e) { return false; }
+    }
+    async function llenarFotosTelefono() {
+      const el = document.getElementById('perfFotosTel'); if (!el) return;
+      const ios = /iP(hone|ad|od)/.test(navigator.userAgent || '') || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      const instalada = window.navigator.standalone === true || (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || !!window.Capacitor;
+      const consejoIos = ios && !instalada ? ' Para que se conserven mejor, ábrela desde su ícono: en Safari toca Compartir › <b class="text-white">Agregar a inicio</b>.' : '';
+      if (!(await puedeGuardarFotos())) {
+        el.innerHTML = `<span class="block text-amber-300 font-bold mb-1">Este navegador no permite guardar fotos: por eso tardan cada vez que las abres.</span>
+          Suele pasar en la <b class="text-white">navegación privada</b>, al abrir la app desde un enlace de WhatsApp o Instagram, o con «Bloquear todas las cookies» activado${ios ? ' (Ajustes › Safari)' : ''}. Ábrela en el navegador normal.${consejoIos}`;
+        return;
+      }
+      let n = 0;
+      try { const c = await caches.open(CAJA_FOTOS_EVAL); n = (await c.keys()).filter(k => k.url.indexOf('eval%2F') >= 0 || k.url.indexOf('eval/') >= 0).length; } catch (e) {}
+      el.innerHTML = (n ? `<b class="text-white">${n} foto${n === 1 ? '' : 's'} de evaluación guardada${n === 1 ? '' : 's'}</b>: se ven sin esperar.`
+        : 'Las fotos de evaluación se guardan aquí la primera vez que las ves; después se ven sin esperar.') + consejoIos;
+    }
+    /** Pide al navegador que no borre lo guardado cuando necesite espacio (Safari y Chrome lo respetan si pueden). */
+    function pedirAlmacenPersistente() {
+      try { if (navigator.storage && navigator.storage.persist) navigator.storage.persisted().then(ya => { if (!ya) navigator.storage.persist().catch(() => {}); }).catch(() => {}); } catch (e) {}
+    }
     function bloqueLegalPerfil() {
       const T = window.TEXTO_LEGAL, u = estadoGlobal.user;
       if (!T || !u) return '';
