@@ -1571,8 +1571,8 @@
       });
       const t = document.getElementById('tituloCoachMovil'); if (t) t.textContent = titulo;
       if (tabId === 'tabRecordsCoach') cargarRecords('contenedorRecordsCoach');
-      if (tabId === 'tabHoyCoach') { renderHoyCoach(); cargarPanelCoach(); }
-      if (tabId === 'tabMensajesCoach') { renderMensajesCoach(); cargarPanelCoach(); }
+      if (tabId === 'tabHoyCoach') { dibujarSeguro('contenedorHoyCoach', 'tu panel', renderHoyCoach); cargarPanelCoach(); }
+      if (tabId === 'tabMensajesCoach') { dibujarSeguro('contenedorMensajesCoach', 'los mensajes', renderMensajesCoach); cargarPanelCoach(); }
       if (tabId === 'tabComparativaCoach' && !panelCoach) cargarPanelCoach();
       if (tabId === 'tabMedidasFotos' && typeof irPasoEvaluacion === 'function') irPasoEvaluacion(evalPaso || 1, true);
       window.scrollTo({ top: 0, behavior: 'auto' });
@@ -1581,28 +1581,73 @@
     function abrirMasCoach() { document.getElementById('hojaMasCoach').classList.remove('hidden'); }
     function cerrarMasCoach() { document.getElementById('hojaMasCoach').classList.add('hidden'); }
 
+    // v29: «Hoy» y «Mensajes» nunca se quedan cargando. Si el servidor falla o tarda, se dice qué pasó y se
+    // reintenta; si una parte del panel no se puede dibujar, las demás se muestran igual (con el detalle del error).
+    let panelCoachError = '', panelCoachReintentos = 0, panelCoachDesde = 0;
+    function pintarPanelCoach() {
+      dibujarSeguro('contenedorHoyCoach', 'tu panel', renderHoyCoach);
+      dibujarSeguro('contenedorMensajesCoach', 'los mensajes', renderMensajesCoach);
+      try { actualizarBadgesCoach(); } catch (e) {}
+      try { if (typeof renderTarjetasAlumnos === 'function') renderTarjetasAlumnos(); } catch (e) {}
+    }
+    /** Ejecuta un dibujo; si falla, deja un aviso con el detalle técnico y un botón para reintentar. */
+    function dibujarSeguro(idCont, que, fn) {
+      try { fn(); }
+      catch (e) {
+        console.error('[PRO COACHING] ' + que, e);
+        const c = document.getElementById(idCont);
+        if (c) c.innerHTML = avisoPanelCoach(`No se pudo mostrar ${que}.`, String((e && e.message) || e));
+      }
+    }
+    function avisoPanelCoach(titulo, detalle) {
+      return `<div class="bg-slate-900 border border-rose-500/30 rounded-2xl p-4 text-sm" role="alert">
+        <p class="font-extrabold text-rose-300 flex items-center gap-2">${ico('triangle-alert', 'w-4 h-4')} ${escHtml(titulo)}</p>
+        ${detalle ? `<p class="text-xs text-slate-400 mt-1 break-words">Detalle: ${escHtml(detalle)}</p>` : ''}
+        <button type="button" onclick="reintentarPanelCoach()" class="mt-3 min-h-[44px] px-4 rounded-xl bg-emerald-500 text-slate-950 font-extrabold inline-flex items-center gap-2">${ico('refresh-cw', 'w-4 h-4')} Reintentar</button>
+      </div>`;
+    }
+    function reintentarPanelCoach() {
+      panelCoachCargando = false; panelCoachError = ''; panelCoachReintentos = 0;
+      ['contenedorHoyCoach', 'contenedorMensajesCoach'].forEach(id => { const c = document.getElementById(id); if (c && !panelCoach) c.innerHTML = esqueleto(id === 'contenedorHoyCoach' ? 'tarjetas' : 'lista', 3, 'Cargando'); });
+      cargarPanelCoach();
+    }
+    function avisarFalloPanelCoach(msj) {
+      panelCoachError = msj;
+      if (panelCoach) return;   // ya hay un panel (guardado o anterior) a la vista: no se tapa
+      ['contenedorHoyCoach', 'contenedorMensajesCoach'].forEach(id => { const c = document.getElementById(id); if (c) c.innerHTML = avisoPanelCoach('No se pudo cargar el panel.', msj); });
+    }
     function cargarPanelCoach() {
-      if (panelCoachCargando) return;
-      panelCoachCargando = true;
+      // un pedido «colgado» más de 45 s no bloquea los siguientes
+      if (panelCoachCargando && Date.now() - panelCoachDesde < 45000) return;
+      panelCoachCargando = true; panelCoachDesde = Date.now();
+      const lento = setTimeout(() => {
+        if (!panelCoachCargando || panelCoach) return;
+        const c = document.getElementById('contenedorHoyCoach');
+        if (c && c.querySelector('[aria-busy], .animate-pulse')) c.insertAdjacentHTML('afterbegin', `<p class="text-xs text-slate-400 mb-2" id="avisoPanelLento">El servidor está tardando más de lo normal…</p>`);
+      }, 12000);
       // v18: el último panel guardado en el teléfono se muestra al instante; luego se reemplaza por el del servidor
       const clavePanel = 'panel/' + ((estadoGlobal.user && estadoGlobal.user.id) || '');
       if (!panelCoach) CajaLocal.leerJSON(CAJA_VISTAS, clavePanel).then(g => {
         if (!g || !g.success || !g.resumen || panelCoach || !estadoGlobal.user) return;
         panelCoach = g;
-        renderHoyCoach(); renderMensajesCoach(); actualizarBadgesCoach(); renderTarjetasAlumnos();
+        pintarPanelCoach();
       });
-      GS().withFailureHandler(() => { panelCoachCargando = false; })
+      GS().withFailureHandler(err => {
+          clearTimeout(lento); panelCoachCargando = false;
+          const msj = String((err && err.message) || err || 'Sin conexión con el servidor.');
+          avisarFalloPanelCoach(msj);
+          if (panelCoachReintentos++ < 1) setTimeout(() => { if (!panelCoach && esCoach()) cargarPanelCoach(); }, 4000);   // un reintento automático
+        })
         .withSuccessHandler(res => {
-          panelCoachCargando = false;
+          clearTimeout(lento); panelCoachCargando = false;
+          const aviso = document.getElementById('avisoPanelLento'); if (aviso) aviso.remove();
           if (!res || !res.success || !res.resumen) {
-            const c = document.getElementById('contenedorHoyCoach');
-            if (c && !panelCoach) c.innerHTML = `<p class="text-rose-300 text-sm">${escHtml((res && res.error) || 'No se pudo cargar el panel. Verifica que el Apps Script esté actualizado a la última versión.')}</p>`;
+            avisarFalloPanelCoach((res && res.error) || 'Respuesta incompleta del servidor. Verifica que el Apps Script esté actualizado a la última versión.');
             return;
           }
-          panelCoach = res;
+          panelCoach = res; panelCoachError = ''; panelCoachReintentos = 0;
           if (estadoGlobal.user) CajaLocal.guardarJSON(CAJA_VISTAS, clavePanel, res);
-          renderHoyCoach(); renderMensajesCoach(); actualizarBadgesCoach();
-          if (typeof renderTarjetasAlumnos === 'function') renderTarjetasAlumnos();
+          pintarPanelCoach();
         }).obtenerPanelCoach();
     }
 
@@ -1763,8 +1808,9 @@
     function renderHoyCoach() {
       const cont = document.getElementById('contenedorHoyCoach');
       if (!cont) return;
-      if (!panelCoach) { cont.innerHTML = esqueleto('tarjetas', 3, 'Cargando tu panel'); return; }
-      const r = panelCoach.resumen, pend = panelCoach.pendientes || [];
+      if (!panelCoach) { cont.innerHTML = panelCoachError ? avisoPanelCoach('No se pudo cargar el panel.', panelCoachError) : esqueleto('tarjetas', 3, 'Cargando tu panel'); return; }
+      const r = panelCoach.resumen || {}, pend = (panelCoach.pendientes || []).filter(p => p && ESTILO_PENDIENTE[p.tipo]);
+      const reglas = panelCoach.reglas || { diasEvaluacion: DIAS_EVAL_DEF, diasSinEntrenar: DIAS_SIN_ENTRENAR_DEF };
       const nombre = (estadoGlobal.user && estadoGlobal.user.nombre) || '';
       const primero = primerNombreDe(nombre);
       let fecha = '';
@@ -1822,7 +1868,7 @@
           </div>
           <p class="text-xs text-slate-400 mt-0.5 mb-1">Ordenado por urgencia · con la alerta física y tu última nota de cada alumno</p>
           <ul>${filas}</ul>${verTodos}
-          <p class="text-[11px] text-slate-500 mt-2">Evaluación vencida: ${panelCoach.reglas.diasEvaluacion} días o más desde la última. Sin entrenar: ${panelCoach.reglas.diasSinEntrenar} días o más sin registrar series.</p>
+          <p class="text-[11px] text-slate-500 mt-2">Evaluación vencida: ${reglas.diasEvaluacion} días o más desde la última. Sin entrenar: ${reglas.diasSinEntrenar} días o más sin registrar series.</p>
         </section>`;
 
       const nAhora = ahora.length;
@@ -1836,14 +1882,14 @@
         </div>
         <p class="md:hidden text-sm text-slate-400 -mt-1">Hola, <strong class="text-white">${escHtml(primero)}</strong> · ${escHtml(fecha)}</p>
         ${kpis}
-        ${htmlPesosInicio()}
+        ${bloqueSeguro('los pesos por aprobar', htmlPesosInicio)}
         <div class="flex flex-col gap-3 lg:grid lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] lg:gap-4 lg:items-start">
           ${atencion}
           <div class="contents lg:flex lg:flex-col lg:gap-3">
-            ${htmlVivoInicio()}
-            ${htmlHoyLesToca()}
-            ${htmlProximasEvaluaciones()}
-            ${htmlAlertasEquipo()}
+            ${bloqueSeguro('quién entrena ahora', htmlVivoInicio)}
+            ${bloqueSeguro('a quién le toca hoy', htmlHoyLesToca)}
+            ${bloqueSeguro('las próximas evaluaciones', htmlProximasEvaluaciones)}
+            ${bloqueSeguro('las alertas del equipo', htmlAlertasEquipo)}
             <div class="order-6 grid grid-cols-2 gap-3 md:hidden">
               <button type="button" onclick="cambiarTabCoach('tabNuevoAlumno')" class="min-h-[48px] px-3 rounded-xl bg-slate-800 border border-slate-700 text-slate-100 text-sm font-extrabold inline-flex items-center justify-center gap-2">${ico('user-plus', 'w-4 h-4')} Nuevo alumno</button>
               <button type="button" onclick="abrirEvaluacionPara('')" class="min-h-[48px] px-3 rounded-xl bg-slate-800 border border-slate-700 text-slate-100 text-sm font-extrabold inline-flex items-center justify-center gap-2">${ico('clipboard-pen', 'w-4 h-4')} Evaluar</button>
@@ -1851,6 +1897,15 @@
           </div>
         </div>`;
     }
+    /** Un bloque del inicio que falla no tumba los demás: se reemplaza por un aviso pequeño con el detalle. */
+    function bloqueSeguro(que, fn) {
+      try { return fn(); }
+      catch (e) {
+        console.error('[PRO COACHING] ' + que, e);
+        return `<p class="text-xs text-rose-300 bg-slate-900 border border-rose-500/30 rounded-xl p-3">No se pudo mostrar ${escHtml(que)}. Detalle: ${escHtml(String((e && e.message) || e))}</p>`;
+      }
+    }
+    const DIAS_EVAL_DEF = 30, DIAS_SIN_ENTRENAR_DEF = 7;
     function irASeccionHoy(id) {
       const el = document.getElementById(id); if (!el) return;
       el.scrollIntoView({ behavior: modoScroll(), block: 'start' });
@@ -1868,7 +1923,7 @@
     function renderMensajesCoach() {
       const cont = document.getElementById('contenedorMensajesCoach');
       if (!cont) return;
-      if (!panelCoach) { cont.innerHTML = esqueleto('lista', 4, 'Cargando mensajes'); return; }
+      if (!panelCoach) { cont.innerHTML = panelCoachError ? avisoPanelCoach('No se pudieron cargar los mensajes.', panelCoachError) : esqueleto('lista', 4, 'Cargando mensajes'); return; }
       const todos = panelCoach.mensajes || [];
       const pend = todos.filter(m => !m.respuesta);
       const lista = mensajesFiltro === 'PEND' ? pend : todos;
@@ -2085,9 +2140,13 @@
       const id = vivoCoach.id;
       const tab = document.getElementById('tabComparativaCoach');
       if (!id || document.hidden || !tab || tab.classList.contains('hidden') || !document.getElementById('vivoCoach')) return;
+      // v29: si el alumno no está entrenando, se pregunta cada 60 s en vez de cada 20 s (menos carga en el servidor)
+      if (vivoCoach.quieto && (vivoCoach.saltos = (vivoCoach.saltos || 0) + 1) % 3 !== 0) return;
       GS().withFailureHandler(() => {})
         .withSuccessHandler(res => {
           if (!res || !res.success || vivoCoach.id !== id) return;
+          const v = res.vivo;
+          vivoCoach.quieto = !(v && Array.isArray(v.e) && v.e.length);
           vivoCoach.datos = res;
           renderVivoCoach();
         })
